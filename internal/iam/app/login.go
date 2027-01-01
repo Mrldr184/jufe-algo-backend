@@ -27,6 +27,11 @@ type UserReader interface {
 	FindByID(ctx context.Context, userID string) (User, error)
 }
 
+// CurrentUserLoader reloads the profile row behind an existing session.
+type CurrentUserLoader interface {
+	FindByID(ctx context.Context, userID string) (User, error)
+}
+
 // User is the projection shared with the repo adapter (owned by domain).
 type User = domain.User
 
@@ -47,42 +52,36 @@ func Argon2idVerifier(password, hash string) (bool, error) {
 	return match, nil
 }
 
-// Service is the IAM login use case.
+// Service is the login use case: authenticate by the configured method, then open
+// a session. It knows nothing about how credentials are verified.
 type Service struct {
-	users    UserReader
+	users    CurrentUserLoader
+	auth     Authenticator
 	sessions Session
-	verify   PasswordVerifier
 }
 
-// NewService builds the login service; a nil verifier means Argon2id.
-func NewService(users UserReader, sessions Session, verify PasswordVerifier) *Service {
-	if verify == nil {
-		verify = Argon2idVerifier
-	}
-	return &Service{users: users, sessions: sessions, verify: verify}
+// NewService builds the login service around one authentication method.
+func NewService(users CurrentUserLoader, auth Authenticator, sessions Session) *Service {
+	return &Service{users: users, auth: auth, sessions: sessions}
 }
 
-// Login verifies the credentials and starts a session.
+// Login authenticates the credentials and starts a session.
 //
 // remember opt-ins the long-lived cookie (ADR-030): the session side owns the
 // durations, the use case only forwards the user choice.
 //
 // Every failure (unknown user, soft-deleted, non-ACTIVE, wrong password) returns
 // domain.ErrInvalidCredentials so the client cannot enumerate accounts (《用户与登录》 #5).
-func (s *Service) Login(ctx context.Context, username, password string, remember bool) (LoginResult, error) {
-	if err := domain.ValidateLoginInput(username, password); err != nil {
+func (s *Service) Login(ctx context.Context, cred Credentials, remember bool) (LoginResult, error) {
+	if err := domain.ValidateLoginInput(cred.Username, cred.Password); err != nil {
 		return LoginResult{}, err
 	}
-	user, err := s.users.FindForLogin(ctx, username)
+	user, err := s.auth.Authenticate(ctx, cred)
 	if err != nil {
-		return LoginResult{}, loginError(err)
+		return LoginResult{}, err
 	}
 	if err := domain.CheckLoginState(user.Status); err != nil {
 		return LoginResult{}, err
-	}
-	match, err := s.verify(password, user.PasswordHash)
-	if err != nil || !match {
-		return LoginResult{}, domain.ErrInvalidCredentials
 	}
 	csrfToken, err := s.sessions.Login(ctx, user.ID, user.SessionVersion, remember)
 	if err != nil {
@@ -95,14 +94,14 @@ func (s *Service) Login(ctx context.Context, username, password string, remember
 //
 // The anonymous branch must NOT reuse ErrInvalidCredentials: that would render the
 // login-failure detail 「用户名或密码错误。」 on an unauthenticated GET, while the
-// contract's 401 example is 「请先登录。」 (F13, errors.yaml Unauthenticated).
+// contract's 401 example is 「请先登录。」 (errors.yaml Unauthenticated).
 // The same detail applies to a stale session whose user is gone or no longer
 // ACTIVE: those are "session invalid", not "login failed". Such a session is
 // destroyed before the error is returned, so a client cannot keep replaying a
 // cookie that would otherwise hit the user table on every request.
 // It reads the session (user_id) then the user row so the response always carries
 // current profile data (a rename must show immediately). session_version itself is
-// enforced by platform/session middleware on every private request (W1-B07).
+// enforced by platform/session middleware on every private request.
 func (s *Service) Current(ctx context.Context) (LoginResult, error) {
 	userID := s.sessions.UserID(ctx)
 	if userID == "" {
@@ -145,10 +144,53 @@ type LoginResult struct {
 	CSRFToken string
 }
 
-// loginError keeps infrastructure failures distinct from credential failures.
-func loginError(err error) error {
-	if errors.Is(err, domain.ErrInvalidCredentials) {
-		return domain.ErrInvalidCredentials
+// Authenticator proves who the caller is and returns the local account.
+//
+// It is the seam between "how the caller proves an identity" and everything that
+// follows (account state, session stamping, password policy). Password login is
+// the only implementation; a second method (a school identity provider, say) adds
+// another implementation plus a way for the contract to name it, and neither the
+// login use case, the session manager nor any other domain changes.
+type Authenticator interface {
+	Authenticate(ctx context.Context, cred Credentials) (User, error)
+}
+
+// Credentials are what the client presented. A method that does not use one of
+// the fields ignores it.
+type Credentials struct {
+	Username string
+	Password string
+}
+
+// PasswordAuthenticator verifies the local Argon2id hash on iam.users.
+//
+// Every failure (unknown user, soft-deleted, wrong password) is
+// domain.ErrInvalidCredentials so the client cannot enumerate accounts
+// (《用户与登录》 #5). Account state is deliberately not checked here: the login use
+// case decides whether a proven identity may open a session, because that rule
+// holds for every authentication method, not only passwords.
+type PasswordAuthenticator struct {
+	users  UserReader
+	verify PasswordVerifier
+}
+
+// NewPasswordAuthenticator builds the password method; a nil verifier means Argon2id.
+func NewPasswordAuthenticator(users UserReader, verify PasswordVerifier) *PasswordAuthenticator {
+	if verify == nil {
+		verify = Argon2idVerifier
 	}
-	return err
+	return &PasswordAuthenticator{users: users, verify: verify}
+}
+
+// Authenticate implements Authenticator.
+func (a *PasswordAuthenticator) Authenticate(ctx context.Context, cred Credentials) (User, error) {
+	user, err := a.users.FindForLogin(ctx, cred.Username)
+	if err != nil {
+		return User{}, err
+	}
+	match, err := a.verify(cred.Password, user.PasswordHash)
+	if err != nil || !match {
+		return User{}, domain.ErrInvalidCredentials
+	}
+	return user, nil
 }

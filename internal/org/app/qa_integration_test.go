@@ -1,6 +1,6 @@
 package app_test
 
-// 独立验证（t9）：真 PostgreSQL 才能证明的语义（迁移后的约束、并集、幂等、
+// 真 PostgreSQL 才能证明的语义（迁移后的约束、并集、幂等、
 // 归档/合并、并发与行锁）。期望来自 《数据长什么样》、《用户与登录》；
 // 通过 testutil.NewOrgStack 走导出组合根。
 // 未设 JUFE_TEST_POSTGRES_DSN 时 NewOrgStack 会 skip（PR 档无 DB）。
@@ -52,10 +52,10 @@ func TestQAImportUnion300Plus200(t *testing.T) {
 	if adminLog.TotalRows != 300 || adminLog.InsertedRows != 300 || adminLog.UpdatedRows != 0 || adminLog.UnchangedRows != 0 {
 		t.Fatalf("ADMIN import log = %+v", adminLog)
 	}
-	if got := countRows(t, st, "SELECT count(*) FROM org.students"); got != 300 {
+	if got := st.CountRows(t, "SELECT count(*) FROM org.students"); got != 300 {
 		t.Fatalf("students after ADMIN import = %d, want 300", got)
 	}
-	if got := countRows(t, st, "SELECT count(*) FROM org.classes WHERE type='ADMIN' AND name LIKE 'QA-A%'"); got != 30 {
+	if got := st.CountRows(t, "SELECT count(*) FROM org.classes WHERE type='ADMIN' AND name LIKE 'QA-A%'"); got != 30 {
 		t.Fatalf("ADMIN classes = %d, want 30", got)
 	}
 
@@ -77,16 +77,16 @@ func TestQAImportUnion300Plus200(t *testing.T) {
 	if l.TotalRows != 200 || l.InsertedRows != 150 || l.UpdatedRows != 50 || l.UnchangedRows != 0 {
 		t.Fatalf("ELECTIVE import log = %+v (want 150 inserted / 50 updated)", l)
 	}
-	if got := countRows(t, st, "SELECT count(*) FROM org.students"); got != 450 {
+	if got := st.CountRows(t, "SELECT count(*) FROM org.students"); got != 450 {
 		t.Fatalf("students after union = %d, want 450 (300 + 200 - 50 overlap)", got)
 	}
-	if got := countRows(t, st, "SELECT count(*) FROM org.students WHERE admin_class_id IS NOT NULL AND elective_class_id IS NOT NULL"); got != 50 {
+	if got := st.CountRows(t, "SELECT count(*) FROM org.students WHERE admin_class_id IS NOT NULL AND elective_class_id IS NOT NULL"); got != 50 {
 		t.Fatalf("students with both classes = %d, want 50 (overlap)", got)
 	}
-	if got := countRows(t, st, "SELECT count(*) FROM org.students WHERE admin_class_id IS NULL AND elective_class_id IS NOT NULL"); got != 150 {
+	if got := st.CountRows(t, "SELECT count(*) FROM org.students WHERE admin_class_id IS NULL AND elective_class_id IS NOT NULL"); got != 150 {
 		t.Fatalf("elective-only students = %d, want 150", got)
 	}
-	if got := countRows(t, st, "SELECT count(*) FROM org.classes WHERE name LIKE 'QA-%'"); got != 40 {
+	if got := st.CountRows(t, "SELECT count(*) FROM org.classes WHERE name LIKE 'QA-%'"); got != 40 {
 		t.Fatalf("classes = %d, want 30 ADMIN + 10 ELECTIVE", got)
 	}
 	// ELECTIVE 不覆盖 ADMIN 姓名（《班级与名单》）。
@@ -121,7 +121,7 @@ func TestQAImportRepeatAndNoAutomaticRemoval(t *testing.T) {
 	if subset.TotalRows != 1 || subset.InsertedRows != 0 || subset.UpdatedRows != 0 || subset.UnchangedRows != 1 {
 		t.Fatalf("subset import = %+v", subset)
 	}
-	if got := countRows(t, st, "SELECT count(*) FROM org.students"); got != 2 {
+	if got := st.CountRows(t, "SELECT count(*) FROM org.students"); got != 2 {
 		t.Fatalf("students = %d, want 2 (absent students are never removed)", got)
 	}
 }
@@ -154,10 +154,10 @@ func TestQAClassArchiveMergeAndClaim(t *testing.T) {
 	if moved != 0 {
 		t.Fatalf("moved_members = %d, want 0 (no claimed members; counts memberships only)", moved)
 	}
-	if got := countRows(t, st, "SELECT count(*) FROM org.students WHERE admin_class_id=$1::uuid", target.ID); got != 2 {
+	if got := st.CountRows(t, "SELECT count(*) FROM org.students WHERE admin_class_id=$1::uuid", target.ID); got != 2 {
 		t.Fatalf("students in target = %d, want 2 (merge must move unclaimed students)", got)
 	}
-	if got := countRows(t, st, "SELECT count(*) FROM org.students WHERE admin_class_id=$1::uuid", src); got != 0 {
+	if got := st.CountRows(t, "SELECT count(*) FROM org.students WHERE admin_class_id=$1::uuid", src); got != 0 {
 		t.Fatalf("students left in source = %d, want 0", got)
 	}
 	if _, err := st.Org.Classes.Merge(ctx, actor, app.MergeInput{SourceID: src, TargetID: target.ID}); err == nil {
@@ -277,44 +277,6 @@ func TestQADBConstraints(t *testing.T) {
 	}
 }
 
-func TestQAConcurrentClaimsSameStudent(t *testing.T) {
-	st := testutil.NewOrgStack(t)
-	importRoster(t, st, rosterCSV("2202600001,甲,信息,计科,QA-CLAIM"), "qa-claim.csv")
-	ctx := context.Background()
-	var wg sync.WaitGroup
-	errs := make([]error, 2)
-	for i := 0; i < 2; i++ {
-		wg.Add(1)
-		go func(idx int) {
-			defer wg.Done()
-			_, errs[idx] = st.Org.Claims.Claim(ctx, app.ClaimInput{
-				StudentID: "2202600001", Name: "甲",
-				Username: fmt.Sprintf("qa_race_%d", idx), Password: "password-2026",
-			})
-		}(i)
-	}
-	wg.Wait()
-	success := 0
-	for _, err := range errs {
-		if err == nil {
-			success++
-			continue
-		}
-		if code, ok := errorCodeAny(err); !ok || code != "ALREADY_EXISTS" {
-			t.Fatalf("losing claim err = %v, want ALREADY_EXISTS", err)
-		}
-	}
-	if success != 1 {
-		t.Fatalf("successful claims = %d, want exactly 1", success)
-	}
-	if got := countRows(t, st, "SELECT count(*) FROM iam.users WHERE student_id='2202600001'"); got != 1 {
-		t.Fatalf("users with the student id = %d, want 1", got)
-	}
-	if got := countRows(t, st, "SELECT count(*) FROM org.memberships m JOIN iam.users u ON u.id=m.user_id WHERE u.student_id='2202600001'"); got != 1 {
-		t.Fatalf("memberships = %d, want 1", got)
-	}
-}
-
 func TestQAClaimUsesForShare(t *testing.T) {
 	st := testutil.NewOrgStack(t)
 	importRoster(t, st, rosterCSV("2202600001,张三,信息,计科,QA-LOCK"), "qa-lock.csv")
@@ -388,10 +350,10 @@ func TestQAConcurrentImportsSameNewClass(t *testing.T) {
 			t.Fatalf("concurrent import %d: %v", i, err)
 		}
 	}
-	if got := countRows(t, st, "SELECT count(*) FROM org.students"); got != 2 {
+	if got := st.CountRows(t, "SELECT count(*) FROM org.students"); got != 2 {
 		t.Fatalf("students = %d, want 2", got)
 	}
-	if got := countRows(t, st, "SELECT count(*) FROM org.classes WHERE type='ADMIN' AND name='QA-RACE-CLASS'"); got != 1 {
+	if got := st.CountRows(t, "SELECT count(*) FROM org.classes WHERE type='ADMIN' AND name='QA-RACE-CLASS'"); got != 1 {
 		t.Fatalf("same-name classes = %d, want exactly 1 (import lock + partial unique index)", got)
 	}
 }

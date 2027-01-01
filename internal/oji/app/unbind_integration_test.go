@@ -2,16 +2,8 @@
 
 package app_test
 
-// deleteOJAccount 集成测试（W3 / 《用户与登录》）：
-//   · 解绑在一个事务里先清 OJD 事实数据（submissions + platform_snapshots +
-//     contest_participations），再删绑定与 sync_states（00005 后派生表已删除）；
-//   · 幂等：第二次解绑 404（ErrAccountNotFound）；
-//   · 原子性：清理失败则绑定与 OJD 数据都保留。
-//
-// 说明：OJD 的 PlatformDataPurger 实现（internal/ojdata/internal/repo）受 Go internal
-// 规则限制不能从 OJI 侧 import，因此这里用一个同名同 SQL 的测试实现（三条 DELETE 与
-// ojdata/internal/repo/purger.go 逐条对应）；真实适配器由 OJD 自己的
-// purger_integration_test.go 覆盖。
+// deleteOJAccount 集成测试（《用户与登录》）：同事务清 OJD 事实再删绑定与 sync_states；
+// 幂等 404；清理失败原子回滚。
 
 import (
 	"context"
@@ -34,7 +26,8 @@ import (
 
 type fixedClock struct{ now time.Time }
 
-func (c fixedClock) Now() time.Time { return c.now }
+func (c fixedClock) Now() time.Time                  { return c.now }
+func (c fixedClock) Since(t time.Time) time.Duration { return c.Now().Sub(t) }
 
 type seqIDs struct{}
 
@@ -70,25 +63,21 @@ func (p sqlPurger) PurgePlatformData(ctx context.Context, userID, platform strin
 	return submissions, nil
 }
 
-// integrationStack builds a scratch database (algo_test_*) with the baseline schema.
 func integrationStack(t *testing.T) (*db.DB, *pgxpool.Pool) {
 	t.Helper()
 	_ = testutil.RequirePostgres(t, "OJI unbind")
 	dsn := testutil.NewTestDatabase(t)
 	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
 	t.Cleanup(cancel)
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	database, err := db.New(ctx, db.Config{URL: dsn}, logger)
+	database, err := db.New(ctx, db.Config{URL: dsn}, slog.New(slog.NewTextHandler(io.Discard, nil)))
 	if err != nil {
 		t.Fatalf("db.New: %v", err)
 	}
 	t.Cleanup(database.Close)
-	// 整条迁移链：00005 删派生表并建 platform_snapshots + 两个视图，夹具必须跑全链。
 	testutil.ApplyMigrations(t, dsn)
 	return database, database.Pool()
 }
 
-// seedBinding inserts one platform account + sync state + the five OJD datasets.
 func seedBinding(t *testing.T, pool *pgxpool.Pool, userID, platform string) string {
 	t.Helper()
 	ctx := context.Background()
@@ -105,12 +94,10 @@ func seedBinding(t *testing.T, pool *pgxpool.Pool, userID, platform string) stri
 	return accountID.String()
 }
 
-// seedOJD inserts the OJD fact datasets the purge must delete.
 func seedOJD(t *testing.T, pool *pgxpool.Pool, userID, platform string) {
 	t.Helper()
 	ctx := context.Background()
-	uid := uuid.MustParse(userID)
-	contestID := uuid.New()
+	uid, contestID := uuid.MustParse(userID), uuid.New()
 	if _, err := pool.Exec(ctx, "INSERT INTO ojdata.contests (id, platform, external_contest_id, name, start_at, end_at) VALUES ($1,$2,$3,'IT',now(),now())",
 		contestID, platform, "it-"+contestID.String()); err != nil {
 		t.Fatalf("insert contest: %v", err)
@@ -142,22 +129,17 @@ func count(t *testing.T, pool *pgxpool.Pool, query string, args ...any) int {
 	return n
 }
 
-// TestIntegrationUnbindPurgesOJDAndBinding is the acceptance test for deleteOJAccount.
 func TestIntegrationUnbindPurgesOJDAndBinding(t *testing.T) {
 	database, pool := integrationStack(t)
 	ctx := context.Background()
 	userID := uuid.NewString()
 	actor := authz.Principal{UserID: userID, Role: authz.RoleStudent}
 	accountID := seedBinding(t, pool, userID, "CODEFORCES")
-
 	accounts := repo.NewAccountRepo(func(context.Context) ojirepodb.DBTX { return pool })
-	// The bind-time enqueue (W7-R59) is not exercised here: this test only unbinds.
-	service := app.NewService(accounts, database, fixedClock{now: time.Now()}, seqIDs{},
-		sqlPurger{pool: pool}, nil, nil, nil)
+	service := app.NewService(accounts, database, fixedClock{now: time.Now()}, seqIDs{}, sqlPurger{pool: pool}, nil, nil, nil)
 	if err := service.Unbind(ctx, actor, accountID); err != nil {
 		t.Fatalf("Unbind: %v", err)
 	}
-
 	uid := uuid.MustParse(userID)
 	if n := count(t, pool, "SELECT count(*) FROM oj.platform_accounts WHERE user_id = $1", uid); n != 0 {
 		t.Fatalf("platform_accounts = %d, want 0", n)
@@ -165,44 +147,35 @@ func TestIntegrationUnbindPurgesOJDAndBinding(t *testing.T) {
 	if n := count(t, pool, "SELECT count(*) FROM oj.sync_states WHERE user_id = $1", uid); n != 0 {
 		t.Fatalf("sync_states = %d, want 0", n)
 	}
-	for _, table := range []string{"submissions", "platform_snapshots"} {
+	for _, table := range []string{"submissions", "platform_snapshots", "contest_participations"} {
 		if n := count(t, pool, "SELECT count(*) FROM ojdata."+table+" WHERE user_id = $1", uid); n != 0 {
-			t.Fatalf("ojdata.%s = %d, want 0 (purge facts)", table, n)
+			t.Fatalf("ojdata.%s = %d, want 0", table, n)
 		}
 	}
-	if n := count(t, pool, "SELECT count(*) FROM ojdata.contest_participations WHERE user_id = $1", uid); n != 0 {
-		t.Fatalf("contest_participations = %d, want 0", n)
-	}
-
-	// Idempotent: the second call finds nothing and answers 404.
 	if err := service.Unbind(ctx, actor, accountID); !errors.Is(err, app.ErrAccountNotFound) {
 		t.Fatalf("second Unbind = %v, want ErrAccountNotFound", err)
 	}
 }
 
-// TestIntegrationUnbindIsAtomicWhenPurgeFails proves nothing is half-deleted.
 func TestIntegrationUnbindIsAtomicWhenPurgeFails(t *testing.T) {
 	database, pool := integrationStack(t)
 	ctx := context.Background()
 	userID := uuid.NewString()
 	actor := authz.Principal{UserID: userID, Role: authz.RoleStudent}
 	accountID := seedBinding(t, pool, userID, "ATCODER")
-
 	accounts := repo.NewAccountRepo(func(context.Context) ojirepodb.DBTX { return pool })
-	service := app.NewService(accounts, database, fixedClock{now: time.Now()}, seqIDs{},
-		sqlPurger{pool: pool, fail: true}, nil, nil, nil)
+	service := app.NewService(accounts, database, fixedClock{now: time.Now()}, seqIDs{}, sqlPurger{pool: pool, fail: true}, nil, nil, nil)
 	if err := service.Unbind(ctx, actor, accountID); err == nil {
-		t.Fatal("Unbind must fail when the purge fails")
+		t.Fatal("Unbind must fail when purge fails")
 	}
-
 	uid := uuid.MustParse(userID)
-	if n := count(t, pool, "SELECT count(*) FROM oj.platform_accounts WHERE user_id = $1", uid); n != 1 {
-		t.Fatalf("platform_accounts = %d, want 1 (rollback)", n)
-	}
-	if n := count(t, pool, "SELECT count(*) FROM oj.sync_states WHERE user_id = $1", uid); n != 1 {
-		t.Fatalf("sync_states = %d, want 1 (rollback)", n)
-	}
-	if n := count(t, pool, "SELECT count(*) FROM ojdata.submissions WHERE user_id = $1", uid); n != 1 {
-		t.Fatalf("submissions = %d, want 1 (nothing purged)", n)
+	for query, want := range map[string]int{
+		"SELECT count(*) FROM oj.platform_accounts WHERE user_id = $1": 1,
+		"SELECT count(*) FROM oj.sync_states WHERE user_id = $1":       1,
+		"SELECT count(*) FROM ojdata.submissions WHERE user_id = $1":   1,
+	} {
+		if n := count(t, pool, query, uid); n != want {
+			t.Fatalf("%s = %d, want %d (rollback)", query, n, want)
+		}
 	}
 }

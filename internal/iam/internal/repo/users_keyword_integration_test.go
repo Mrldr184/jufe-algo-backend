@@ -2,7 +2,7 @@
 
 package repo_test
 
-// t21: the ADMIN user list keyword also matches student_id (《用户与登录》).
+// The ADMIN user list keyword also matches student_id (《用户与登录》).
 //
 // The contract always said "模糊匹配 username / name / student_id"; the SQL only
 // matched the first two, so an admin who only holds a student number got an empty
@@ -51,7 +51,7 @@ func TestIntegrationListUsersKeywordMatchesStudentID(t *testing.T) {
 	})
 	users := repo.NewUserRepo(pool)
 
-	// 1) A student number finds the account (this used to be an empty page).
+	// 1) A student number finds the account through the keyword filter.
 	requireOnlyUser(t, listKeyword(t, ctx, users, "2024000123"), byStudentID)
 
 	// 2) A keyword that hits username + name + student_id at once still yields one

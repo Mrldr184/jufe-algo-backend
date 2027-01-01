@@ -1,6 +1,6 @@
 package app
 
-// Class statistics assembler (task-63 contract): summary + members + 365-day
+// Class statistics assembler (contract): summary + members + 365-day
 // daily series + this-class teams. Everything is assembled from the ranking read
 // model (RankClass/RankTeam) and one scoped daily query — no second口径.
 
@@ -9,6 +9,8 @@ import (
 	"time"
 
 	"jufe-algo/internal/platform/problem"
+
+	"jufe-algo/internal/platform/clock"
 )
 
 // DailyActivity is one Shanghai day of class activity.
@@ -73,11 +75,11 @@ type ClassStatisticsService struct {
 	ranking ClassRanking
 	teams   ClassTeamRanking
 	repo    ClassStatsRepo
-	clock   Clock
+	clock   clock.Clock
 }
 
 // NewClassStatisticsService wires the class statistics service.
-func NewClassStatisticsService(classes ClassMemberSource, ranking ClassRanking, teams ClassTeamRanking, repo ClassStatsRepo, clock Clock) *ClassStatisticsService {
+func NewClassStatisticsService(classes ClassMemberSource, ranking ClassRanking, teams ClassTeamRanking, repo ClassStatsRepo, clock clock.Clock) *ClassStatisticsService {
 	return &ClassStatisticsService{classes: classes, ranking: ranking, teams: teams, repo: repo, clock: clock}
 }
 

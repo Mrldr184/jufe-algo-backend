@@ -24,6 +24,7 @@ import (
 	privateapi "jufe-algo/api/gen/go/private"
 	"jufe-algo/internal/export/internal/domain"
 	"jufe-algo/internal/export/internal/filefmt"
+	"jufe-algo/internal/platform/authz"
 	"jufe-algo/internal/platform/httpkit"
 	"jufe-algo/internal/platform/problem"
 )
@@ -31,11 +32,11 @@ import (
 // GetExportJobFile serves the generated artifact of an owned succeeded job.
 func (h *PrivateHandler) GetExportJobFile(ctx context.Context,
 	request requestGetExportFile) (responseGetExportFile, error) {
-	actor, err := h.actor(ctx)
+	actor, err := authz.FromContext(ctx)
 	if err != nil {
 		return nil, err
 	}
-	download, err := h.service.Download(ctx, actor.ID, uuid.UUID(request.Id))
+	download, err := h.service.Download(ctx, actor, uuid.UUID(request.Id))
 	if err != nil {
 		return nil, err
 	}
@@ -44,7 +45,7 @@ func (h *PrivateHandler) GetExportJobFile(ctx context.Context,
 	if httpkit.IfNoneMatch(request.Params.IfNoneMatch, download.ETag) {
 		return privateapi.GetExportJobFile304Response{}, nil
 	}
-	start, end, ranged, err := parseSingleRange(stringValue(request.Params.Range), download.Size)
+	start, end, ranged, err := parseSingleRange(httpkit.StrOr(request.Params.Range), download.Size)
 	if err != nil {
 		return nil, err
 	}

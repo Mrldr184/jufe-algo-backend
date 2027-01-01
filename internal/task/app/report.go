@@ -3,6 +3,8 @@ package app
 import (
 	"context"
 	"time"
+
+	"jufe-algo/internal/platform/authz"
 )
 
 // ReportTasksData is TASK's read-only projection for the admin period report.
@@ -24,7 +26,7 @@ type ReportStore interface {
 
 // ReportStatisticsSource is the narrow Statistics seam; *Service implements it.
 type ReportStatisticsSource interface {
-	Statistics(ctx context.Context, actor Actor, taskID string) (TaskStatistics, error)
+	Statistics(ctx context.Context, actor authz.Principal, taskID string) (TaskStatistics, error)
 }
 
 // ReportService reuses TASK's Statistics with the real caller actor.
@@ -37,7 +39,7 @@ func NewReportService(store ReportStore, statistics ReportStatisticsSource) *Rep
 	return &ReportService{store: store, statistics: statistics}
 }
 
-func (s *ReportService) ReportTasks(ctx context.Context, actor Actor, from, to time.Time) (ReportTasksData, error) {
+func (s *ReportService) ReportTasks(ctx context.Context, actor authz.Principal, from, to time.Time) (ReportTasksData, error) {
 	out, err := s.store.TaskCounts(ctx, from, to)
 	if err != nil {
 		return ReportTasksData{}, err

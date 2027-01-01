@@ -33,26 +33,30 @@ type RouterDeps struct {
 	Sessions *session.Manager
 	// Versions enforces session_version on every request carrying a session.
 	Versions session.VersionReader
-	Logger   *slog.Logger
-	Metrics  MetricsRecorder
+	// Principals loads the caller (role + display name) once per private request.
+	Principals PrincipalSource
+	Logger     *slog.Logger
+	Metrics    MetricsRecorder
 	// Clock is the injectable time source (nil means clock.System).
 	Clock clock.Clock
 }
 
 // NewRouterPlatform assembles the middleware chain and mounts the route groups.
 //
-// It fails fast when a session exists but the session_version reader is missing: that
-// pair is the mechanism that invalidates stale sessions after a password change, admin
-// reset, disable or delete (《用户与登录》). Silently skipping it used to leave revocations
-// ineffective with nothing failing, so a half-wired composition root now panics at
-// startup instead of serving with a broken security promise.
+// It fails fast when a session manager exists without its two readers: the
+// session_version reader is the mechanism that invalidates stale sessions after a
+// password change, admin reset, disable or delete (《用户与登录》), and the principal
+// source is what lets every private handler learn who is calling. Silently skipping
+// would leave revocations ineffective (or every handler answering 401) with
+// nothing failing, so a half-wired composition root now panics at startup instead
+// of serving with a broken security promise.
 func NewRouterPlatform(deps RouterDeps) *Router {
 	validateSecurityDeps(deps)
 	logger := deps.Logger
 	if logger == nil {
 		logger = slog.Default()
 	}
-	mux := buildMux(deps)
+	mux := buildMux(deps, logger)
 	root := withSession(deps, logger, ProblemFallback(logger)(mux))
 	return &Router{handler: Chain(root, logger, deps.Metrics, deps.Clock)}
 }
@@ -61,7 +65,7 @@ func NewRouterPlatform(deps RouterDeps) *Router {
 func (rt *Router) ServeHTTP(w http.ResponseWriter, r *http.Request) { rt.handler.ServeHTTP(w, r) }
 
 // buildMux mounts route groups; Go 1.22 patterns give exact method matching.
-func buildMux(deps RouterDeps) *http.ServeMux {
+func buildMux(deps RouterDeps, logger *slog.Logger) *http.ServeMux {
 	mux := http.NewServeMux()
 	if deps.Public != nil {
 		mux.Handle("/api/auth/", deps.Public)
@@ -79,7 +83,7 @@ func buildMux(deps RouterDeps) *http.ServeMux {
 		// always gets the gate. RequireUser runs after LoadAndSave in withSession,
 		// so the session is already loaded when it checks.
 		if deps.Sessions != nil {
-			private = RequireUser(deps.Sessions)(private)
+			private = ResolvePrincipal(deps.Sessions, deps.Principals, logger)(RequireUser(deps.Sessions)(private))
 		}
 		mux.Handle("/api/", private)
 	}
@@ -91,13 +95,22 @@ func buildMux(deps RouterDeps) *http.ServeMux {
 
 // validateSecurityDeps rejects compositions that would silently drop a security stage.
 //
-// Sessions without Versions means revocation is dead; require both or neither (tests
-// that exercise routing only pass neither).
+// Sessions without Versions means revocation is dead; Sessions without Principals
+// means no handler could learn who is calling. Require all three or none (tests
+// that exercise routing only pass none).
 func validateSecurityDeps(deps RouterDeps) {
-	if deps.Sessions != nil && deps.Versions == nil {
+	if deps.Sessions == nil {
+		return
+	}
+	if deps.Versions == nil {
 		panic("httpapi: RouterDeps.Sessions set without RouterDeps.Versions; " +
 			"session_version enforcement would be skipped (《用户与登录》). " +
 			"Wire an implementation of session.VersionReader (cmd/server: iamModule.Reader).")
+	}
+	if deps.Principals == nil {
+		panic("httpapi: RouterDeps.Sessions set without RouterDeps.Principals; " +
+			"every private handler would answer 401 (《用户与登录》). " +
+			"Wire an implementation of httpapi.PrincipalSource (cmd/server: iamModule.Reader).")
 	}
 }
 

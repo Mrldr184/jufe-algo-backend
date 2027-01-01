@@ -1,6 +1,6 @@
 package app
 
-// 独立验证（t6）· 文化文章硬删除（《文化与公告》 修订：归档 -> 物理删除）。
+// 文化文章硬删除（《文化与公告》：归档记录也物理删除）。
 //
 // 期望只来自契约与规则，不看实现细节：
 //   - private.yaml#deleteCultureArticle：204 无响应体；400 confirm_title 缺失（strict
@@ -19,15 +19,14 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
-	"sync"
 	"testing"
 
 	"github.com/google/uuid"
 
 	"jufe-algo/internal/culture/internal/domain"
-	"jufe-algo/internal/platform/audit"
 	"jufe-algo/internal/platform/authz"
 	"jufe-algo/internal/platform/problem"
+	"jufe-algo/test/testutil"
 )
 
 // ── 端口替身 ────────────────────────────────────────────────────────────────
@@ -79,7 +78,7 @@ func (r *hdArticleRepo) Delete(_ context.Context, _ string) (int64, error) {
 type hdAssetRepo struct {
 	AssetRepo
 	tx        *hdTx
-	asset     domain.Asset
+	asset     Asset
 	refs      int
 	refsErr   error
 	getErr    error
@@ -105,11 +104,11 @@ func (r *hdAssetRepo) CountRefs(_ context.Context, _ string) (int, error) {
 	return r.refs, nil
 }
 
-func (r *hdAssetRepo) Get(_ context.Context, _ string) (domain.Asset, error) {
+func (r *hdAssetRepo) Get(_ context.Context, _ string) (Asset, error) {
 	r.guard("get_asset")
 	r.gets++
 	if r.getErr != nil {
-		return domain.Asset{}, r.getErr
+		return Asset{}, r.getErr
 	}
 	return r.asset, nil
 }
@@ -144,25 +143,6 @@ func (x *hdTx) WithTx(ctx context.Context, fn func(context.Context) error) error
 	return x.commitErr
 }
 
-// hdAuditSink captures the best-effort audit rows.
-type hdAuditSink struct {
-	mu      sync.Mutex
-	entries []audit.Entry
-}
-
-func (s *hdAuditSink) Write(_ context.Context, entry audit.Entry) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.entries = append(s.entries, entry)
-	return nil
-}
-
-func (s *hdAuditSink) snapshot() []audit.Entry {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	return append([]audit.Entry(nil), s.entries...)
-}
-
 func hdLogger() *slog.Logger { return slog.New(slog.NewTextHandler(io.Discard, nil)) }
 
 // ── 夹具 ────────────────────────────────────────────────────────────────────
@@ -173,10 +153,10 @@ type hardDeleteFixture struct {
 	repo    *hdArticleRepo
 	assets  *hdAssetRepo
 	tx      *hdTx
-	audit   *hdAuditSink
+	audit   *testutil.RecordingAuditWriter
 	dir     string
 	article domain.Article
-	actor   Actor
+	actor   authz.Principal
 }
 
 func newHardDeleteFixture(t *testing.T, status string) *hardDeleteFixture {
@@ -184,7 +164,7 @@ func newHardDeleteFixture(t *testing.T, status string) *hardDeleteFixture {
 	repo := &hdArticleRepo{}
 	tx := &hdTx{}
 	assets := &hdAssetRepo{tx: tx}
-	sink := &hdAuditSink{}
+	sink := &testutil.RecordingAuditWriter{}
 	dir := t.TempDir()
 	f := &hardDeleteFixture{repo: repo, assets: assets, tx: tx, audit: sink, dir: dir}
 	f.article = domain.Article{
@@ -192,7 +172,7 @@ func newHardDeleteFixture(t *testing.T, status string) *hardDeleteFixture {
 		Title: "社团新闻标题", ContentMD: "正文内容", AuthorID: uuid.NewString(),
 	}
 	repo.current = f.article
-	f.actor = Actor{UserID: f.article.AuthorID, Role: authz.RoleStudent, Name: "作者甲"}
+	f.actor = authz.Principal{UserID: f.article.AuthorID, Role: authz.RoleStudent, Name: "作者甲"}
 	f.svc = NewService(Deps{
 		Articles: repo, Assets: assets, Tx: tx, Audit: sink,
 		Logger: hdLogger(), UploadDir: dir,
@@ -205,7 +185,7 @@ func (f *hardDeleteFixture) addCover(t *testing.T) string {
 	t.Helper()
 	assetID := uuid.NewString()
 	stored := "0123456789abcdef0123456789abcdef.png"
-	f.assets.asset = domain.Asset{ID: assetID, StoredName: stored, MIME: "image/png", SizeBytes: 3}
+	f.assets.asset = Asset{ID: assetID, StoredName: stored, MIME: "image/png", SizeBytes: 3}
 	f.article.CoverAssetID = &assetID
 	f.repo.current = f.article
 	if err := os.WriteFile(filepath.Join(f.dir, stored), []byte("png"), 0o600); err != nil {
@@ -219,29 +199,14 @@ func (f *hardDeleteFixture) coverFileExists(stored string) bool {
 	return err == nil
 }
 
-// requireBoundary asserts one *problem.Error status+code.
-func requireBoundary(t *testing.T, err error, wantStatus int, wantCode string) {
+func requireNoAudit(t *testing.T, sink *testutil.RecordingAuditWriter) {
 	t.Helper()
-	if err == nil {
-		t.Fatalf("error = nil, want %d/%s", wantStatus, wantCode)
-	}
-	boundary := problem.AsError(err)
-	if boundary == nil {
-		t.Fatalf("error %v is not a boundary problem; want %d/%s", err, wantStatus, wantCode)
-	}
-	if boundary.Status != wantStatus || boundary.Code != wantCode {
-		t.Fatalf("problem = %d/%s (%s), want %d/%s", boundary.Status, boundary.Code, boundary.Detail, wantStatus, wantCode)
-	}
-}
-
-func requireNoAudit(t *testing.T, sink *hdAuditSink) {
-	t.Helper()
-	if entries := sink.snapshot(); len(entries) != 0 {
+	if entries := sink.Entries(); len(entries) != 0 {
 		t.Fatalf("audit entries = %d, want 0: %+v", len(entries), entries)
 	}
 }
 
-// ── L1：任何状态都可删（不再有 409/归档规则）─────────────────────────────────
+// ── L1：任何状态都可删（无 409/归档规则）────────────────────────────────────
 
 func TestHardDeleteAnyStatus(t *testing.T) {
 	for _, status := range []string{
@@ -256,9 +221,9 @@ func TestHardDeleteAnyStatus(t *testing.T) {
 			if f.repo.deletes != 1 {
 				t.Fatalf("delete rows = %d, want 1", f.repo.deletes)
 			}
-			// 旧的 PUBLISHED->ARCHIVED 状态机不再存在：删除从不返回 409。
+			// 删除不返回 409（无 PUBLISHED->ARCHIVED 归档状态机）。
 			// 一次成功删除恰好一条审计（detail 由 TestHardDeleteAuditDigest 锁）。
-			if entries := f.audit.snapshot(); len(entries) != 1 {
+			if entries := f.audit.Entries(); len(entries) != 1 {
 				t.Fatalf("audit rows = %d, want exactly 1", len(entries))
 			}
 		})
@@ -284,7 +249,7 @@ func TestHardDeletePermissionMatrix(t *testing.T) {
 	for _, role := range staffRoles {
 		t.Run("staff-"+string(role)+"-can-delete-others", func(t *testing.T) {
 			f := newHardDeleteFixture(t, domain.StatusPending)
-			actor := Actor{UserID: other, Role: role, Name: "教职工甲"}
+			actor := authz.Principal{UserID: other, Role: role, Name: "教职工甲"}
 			if err := f.svc.DeleteArticle(context.Background(), actor, f.article.ID, f.article.Title); err != nil {
 				t.Fatalf("staff delete = %v, want nil", err)
 			}
@@ -297,9 +262,9 @@ func TestHardDeletePermissionMatrix(t *testing.T) {
 	t.Run("other-student-is-forbidden", func(t *testing.T) {
 		f := newHardDeleteFixture(t, domain.StatusPublished)
 		stored := f.addCover(t)
-		actor := Actor{UserID: other, Role: authz.RoleStudent, Name: "学生乙"}
+		actor := authz.Principal{UserID: other, Role: authz.RoleStudent, Name: "学生乙"}
 		err := f.svc.DeleteArticle(context.Background(), actor, f.article.ID, f.article.Title)
-		requireBoundary(t, err, 403, problem.PermissionDenied)
+		testutil.RequireProblemError(t, err, 403, problem.PermissionDenied)
 		if f.repo.deletes != 0 {
 			t.Fatalf("delete rows = %d, want 0 (403 must not touch the row)", f.repo.deletes)
 		}
@@ -316,9 +281,9 @@ func TestHardDeletePermissionMatrix(t *testing.T) {
 	// “标题是否匹配”（private.yaml deleteCultureArticle description）。
 	t.Run("authorization-precedes-title-check", func(t *testing.T) {
 		f := newHardDeleteFixture(t, domain.StatusPublished)
-		actor := Actor{UserID: other, Role: authz.RoleStudent, Name: "学生乙"}
+		actor := authz.Principal{UserID: other, Role: authz.RoleStudent, Name: "学生乙"}
 		err := f.svc.DeleteArticle(context.Background(), actor, f.article.ID, "完全错误的标题")
-		requireBoundary(t, err, 403, problem.PermissionDenied)
+		testutil.RequireProblemError(t, err, 403, problem.PermissionDenied)
 		if f.repo.deletes != 0 {
 			t.Fatalf("delete rows = %d, want 0", f.repo.deletes)
 		}
@@ -355,7 +320,7 @@ func TestHardDeleteConfirmTitle(t *testing.T) {
 				}
 				return
 			}
-			requireBoundary(t, err, 422, problem.Unprocessable)
+			testutil.RequireProblemError(t, err, 422, problem.Unprocessable)
 			if f.repo.deletes != 0 {
 				t.Fatalf("delete rows = %d, want 0 (a 422 must not delete)", f.repo.deletes)
 			}
@@ -371,7 +336,7 @@ func TestHardDeleteConfirmTitle(t *testing.T) {
 		if err := f.svc.DeleteArticle(context.Background(), f.actor, f.article.ID, "jufe weekly"); err == nil {
 			t.Fatal("a case-different confirm_title was accepted")
 		} else {
-			requireBoundary(t, err, 422, problem.Unprocessable)
+			testutil.RequireProblemError(t, err, 422, problem.Unprocessable)
 		}
 	})
 }
@@ -387,17 +352,17 @@ func TestHardDeleteIsNotIdempotent(t *testing.T) {
 	if f.repo.deletes != 1 {
 		t.Fatalf("delete rows after first call = %d, want 1", f.repo.deletes)
 	}
-	entries := f.audit.snapshot()
+	entries := f.audit.Entries()
 	if len(entries) != 1 {
 		t.Fatalf("audit rows after first delete = %d, want 1", len(entries))
 	}
 	// 重复删除同一 id：行已不存在 -> 404 NOT_FOUND（不是 204 幂等、也不是 409）。
 	err := f.svc.DeleteArticle(ctx, f.actor, f.article.ID, f.article.Title)
-	requireBoundary(t, err, 404, problem.NotFound)
+	testutil.RequireProblemError(t, err, 404, problem.NotFound)
 	if f.repo.deletes != 1 {
 		t.Fatalf("delete rows after replay = %d, want 1 (no second delete)", f.repo.deletes)
 	}
-	if rows := f.audit.snapshot(); len(rows) != 1 {
+	if rows := f.audit.Entries(); len(rows) != 1 {
 		t.Fatalf("audit rows after 404 = %d, want 1 (404 writes no audit)", len(rows))
 	}
 }
@@ -406,7 +371,7 @@ func TestHardDeleteMissingArticleIs404(t *testing.T) {
 	f := newHardDeleteFixture(t, domain.StatusPublished)
 	f.repo.missing = true
 	err := f.svc.DeleteArticle(context.Background(), f.actor, f.article.ID, f.article.Title)
-	requireBoundary(t, err, 404, problem.NotFound)
+	testutil.RequireProblemError(t, err, 404, problem.NotFound)
 	requireNoAudit(t, f.audit)
 	if f.repo.deletes != 0 {
 		t.Fatalf("delete rows = %d, want 0", f.repo.deletes)
@@ -425,7 +390,7 @@ func TestHardDeleteClearsHonorReference(t *testing.T) {
 		if want := []string{"get_for_update", "clear_honor", "delete_row"}; strings.Join(f.repo.calls, ",") != strings.Join(want, ",") {
 			t.Fatalf("repo calls = %v, want %v (honor detach must precede the row delete)", f.repo.calls, want)
 		}
-		entries := f.audit.snapshot()
+		entries := f.audit.Entries()
 		if len(entries) != 1 {
 			t.Fatalf("audit rows = %d, want 1", len(entries))
 		}
@@ -447,7 +412,7 @@ func TestHardDeleteClearsHonorReference(t *testing.T) {
 		if err := f.svc.DeleteArticle(context.Background(), f.actor, f.article.ID, f.article.Title); err != nil {
 			t.Fatalf("DeleteArticle = %v, want nil", err)
 		}
-		entries := f.audit.snapshot()
+		entries := f.audit.Entries()
 		if len(entries) != 1 {
 			t.Fatalf("audit rows = %d, want 1", len(entries))
 		}
@@ -490,7 +455,7 @@ func TestHardDeleteDropsOrphanCoverAsset(t *testing.T) {
 		if f.coverFileExists(stored) {
 			t.Fatal("orphan cover file still exists after a successful delete")
 		}
-		entries := f.audit.snapshot()
+		entries := f.audit.Entries()
 		if len(entries) != 1 {
 			t.Fatalf("audit rows = %d, want 1", len(entries))
 		}
@@ -553,7 +518,7 @@ func TestHardDeleteDropsOrphanCoverAsset(t *testing.T) {
 				if got := f.coverFileExists(stored); got != testCase.wantFile {
 					t.Fatalf("cover file exists = %v, want %v", got, testCase.wantFile)
 				}
-				if rows := f.audit.snapshot(); len(rows) != 1 {
+				if rows := f.audit.Entries(); len(rows) != 1 {
 					t.Fatalf("audit rows = %d, want 1 (a failed cleanup still counts as deleted)", len(rows))
 				}
 			})
@@ -563,7 +528,7 @@ func TestHardDeleteDropsOrphanCoverAsset(t *testing.T) {
 	t.Run("missing-file-is-idempotent", func(t *testing.T) {
 		f := newHardDeleteFixture(t, domain.StatusPublished)
 		assetID := uuid.NewString()
-		f.assets.asset = domain.Asset{ID: assetID, StoredName: "0123456789abcdef0123456789abcdef.png"}
+		f.assets.asset = Asset{ID: assetID, StoredName: "0123456789abcdef0123456789abcdef.png"}
 		f.article.CoverAssetID = &assetID
 		f.repo.current = f.article // the file is already gone
 
@@ -646,7 +611,7 @@ func TestHardDeleteAuditDigest(t *testing.T) {
 		t.Fatalf("DeleteArticle = %v, want nil", err)
 	}
 	_ = stored
-	entries := f.audit.snapshot()
+	entries := f.audit.Entries()
 	if len(entries) != 1 {
 		t.Fatalf("audit rows = %d, want exactly 1", len(entries))
 	}

@@ -1,6 +1,6 @@
 package http
 
-// 同步作业 HTTP 适配层（W3-A2）：postSyncJob(202+Location+Retry-After)、getSyncJob、
+// 同步作业 HTTP 适配层：postSyncJob(202+Location+Retry-After)、getSyncJob、
 // getSyncJobs(keyset)。层内只做「解码 -> 用例 -> 生成类型」，没有 SQL。
 
 import (
@@ -12,7 +12,6 @@ import (
 	"time"
 
 	"github.com/google/uuid"
-	openapi_types "github.com/oapi-codegen/runtime/types"
 
 	privateapi "jufe-algo/api/gen/go/private"
 	"jufe-algo/internal/oji/app"
@@ -29,11 +28,6 @@ const (
 	syncJobRetryAfter = 3 // seconds: client polls GET /api/sync-jobs/{id}
 )
 
-// SessionReader is the narrow session seam (implemented by platform/session.Manager).
-type SessionReader interface {
-	UserID(ctx context.Context) string
-}
-
 // SyncJobUseCase is the narrow use-case surface this adapter needs.
 type SyncJobUseCase interface {
 	Create(ctx context.Context, actor authz.Principal, input app.CreateSyncJobInput) (app.CreateResult, error)
@@ -43,19 +37,12 @@ type SyncJobUseCase interface {
 
 // SyncJobHandler implements the three sync-job operations of the private contract.
 type SyncJobHandler struct {
-	sessions SessionReader
-	roles    RoleReader
-	jobs     SyncJobUseCase
-}
-
-// RoleReader resolves the caller's role for authz.Principal (IAM session seam).
-type RoleReader interface {
-	Principal(ctx context.Context, userID string) (authz.Principal, error)
+	jobs SyncJobUseCase
 }
 
 // NewSyncJobHandler builds the handler from narrow ports.
-func NewSyncJobHandler(sessions SessionReader, roles RoleReader, jobs SyncJobUseCase) *SyncJobHandler {
-	return &SyncJobHandler{sessions: sessions, roles: roles, jobs: jobs}
+func NewSyncJobHandler(jobs SyncJobUseCase) *SyncJobHandler {
+	return &SyncJobHandler{jobs: jobs}
 }
 
 // PostSyncJob queues one job; 202 + Location + Retry-After (《数据从哪里来》). An active
@@ -63,12 +50,12 @@ func NewSyncJobHandler(sessions SessionReader, roles RoleReader, jobs SyncJobUse
 // not a 202 replay (private.yaml postSyncJob).
 func (h *SyncJobHandler) PostSyncJob(ctx context.Context,
 	request privateapi.PostSyncJobRequestObject) (privateapi.PostSyncJobResponseObject, error) {
-	actor, err := h.actor(ctx)
+	actor, err := authz.FromContext(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if request.Body == nil {
-		return nil, problem.ErrInvalid("请求体不能为空。")
+	if err := httpkit.RequireBodyDetail(request.Body, "请求体不能为空。"); err != nil {
+		return nil, err
 	}
 	// user_id is the optional ADMIN "create for someone else" target (private.yaml);
 	// omitted/null means the caller's own account. The use case enforces manage_other.
@@ -100,7 +87,7 @@ func (h *SyncJobHandler) PostSyncJob(ctx context.Context,
 // GetSyncJob returns one job (owner or ADMIN; TEACHER is rejected by the use case).
 func (h *SyncJobHandler) GetSyncJob(ctx context.Context,
 	request privateapi.GetSyncJobRequestObject) (privateapi.GetSyncJobResponseObject, error) {
-	actor, err := h.actor(ctx)
+	actor, err := authz.FromContext(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -115,7 +102,7 @@ func (h *SyncJobHandler) GetSyncJob(ctx context.Context,
 // ADMIN may filter anyone (no filter = all), TEACHER is rejected by the use case.
 func (h *SyncJobHandler) GetSyncJobs(ctx context.Context,
 	request privateapi.GetSyncJobsRequestObject) (privateapi.GetSyncJobsResponseObject, error) {
-	actor, err := h.actor(ctx)
+	actor, err := authz.FromContext(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -130,24 +117,13 @@ func (h *SyncJobHandler) GetSyncJobs(ctx context.Context,
 	return privateapi.GetSyncJobs200JSONResponse(syncJobsPage(request.Params, filter, page)), nil
 }
 
-// actor resolves the authenticated principal from the session cookie.
-func (h *SyncJobHandler) actor(ctx context.Context) (authz.Principal, error) {
-	userID := h.sessions.UserID(ctx)
-	if userID == "" {
-		return authz.Principal{}, problem.ErrUnauthenticated("请先登录。")
-	}
-	return h.roles.Principal(ctx, userID)
-}
-
 // listFilter decodes the query parameters (opaque base64url cursor).
 func listFilter(params privateapi.GetSyncJobsParams) (app.SyncJobFilter, error) {
-	filter := app.SyncJobFilter{Limit: 20}
-	if params.Limit != nil {
-		if *params.Limit < 1 || *params.Limit > 100 {
-			return filter, problem.ErrInvalid("limit 必须在 1..100 之间。")
-		}
-		filter.Limit = *params.Limit
+	limit, err := httpkit.DefaultLimits().ResolveOptionalDetail(params.Limit, "limit 必须在 1..100 之间。")
+	if err != nil {
+		return app.SyncJobFilter{}, err
 	}
+	filter := app.SyncJobFilter{Limit: limit}
 	if params.Status != nil {
 		status := string(*params.Status)
 		filter.Status = &status
@@ -257,8 +233,8 @@ func buildPageURL(filter app.SyncJobFilter, cursorValue string) string {
 func syncJobDTO(job app.SyncJob) privateapi.SyncJob {
 	platform := platformEnum(job.Platform)
 	return privateapi.SyncJob{
-		Id:           openapi_types.UUID(uuidValue(job.ID)),
-		UserId:       openapi_types.UUID(uuidValue(job.UserID)),
+		Id:           httpkit.MustUUID(job.ID),
+		UserId:       httpkit.MustUUID(job.UserID),
 		Username:     job.Username,
 		Name:         job.Name,
 		Platform:     platform,
@@ -300,15 +276,6 @@ func platformEnum(platform *string) *privateapi.SyncJobPlatform {
 	}
 	value := privateapi.SyncJobPlatform(strings.ToUpper(*platform))
 	return &value
-}
-
-// uuidValue parses a string id; unparsable becomes the zero UUID (never matches).
-func uuidValue(id string) uuid.UUID {
-	parsed, err := uuid.Parse(id)
-	if err != nil {
-		return uuid.Nil
-	}
-	return parsed
 }
 
 // compile-time assertion that the handler satisfies the three operations.

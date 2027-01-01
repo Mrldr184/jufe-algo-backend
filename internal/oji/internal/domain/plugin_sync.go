@@ -1,6 +1,6 @@
 package domain
 
-// 插件同步会话的纯规则（W3d 切片 B；《数据从哪里来》）。
+// 插件同步会话的纯规则（《数据从哪里来》）。
 //
 // 不 import pgx/http/river：只做限额、摘要、页序/重扫、完成判定等可单测的纯函数。
 // restart 的可持久化状态在分页回执（plugin_sync_pages.restart），不在 sessions 表；
@@ -69,7 +69,7 @@ type PluginSyncRecordDigest struct {
 	SubmittedAt      time.Time
 }
 
-// PluginSyncPageDigest 按负责人裁决 I-166 逐字节计算：
+// PluginSyncPageDigest 逐字节计算：
 // hex(sha256(UTF-8))；每条 record 用 0x1f 连接四个字段，record 之间用 0x1e，末尾不加；
 // 时间戳取 Unix 毫秒的十进制表示。
 func PluginSyncPageDigest(records []PluginSyncRecordDigest) string {

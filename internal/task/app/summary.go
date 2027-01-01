@@ -6,10 +6,12 @@ import (
 
 	"jufe-algo/internal/platform/problem"
 	"jufe-algo/internal/task/internal/domain"
+
+	"jufe-algo/internal/platform/authz"
 )
 
 // TargetSummary returns class/team/user task-completion counts (《统计怎么算》 / B7).
-func (s *Service) TargetSummary(ctx context.Context, actor Actor, rawType, targetID string, query TargetSummaryQuery) (TargetSummaryPage, error) {
+func (s *Service) TargetSummary(ctx context.Context, actor authz.Principal, rawType, targetID string, query TargetSummaryQuery) (TargetSummaryPage, error) {
 	targetType, err := normalizeTargetType(rawType)
 	if err != nil {
 		return TargetSummaryPage{}, err
@@ -95,11 +97,11 @@ func (s *Service) targetSummaryRow(ctx context.Context, task domain.Task, member
 }
 
 // authorizeTargetSummary: staff, or a member of the object (《任务》).
-func (s *Service) authorizeTargetSummary(ctx context.Context, actor Actor, targetType, targetID string) error {
-	if actor.isStaff() {
+func (s *Service) authorizeTargetSummary(ctx context.Context, actor authz.Principal, targetType, targetID string) error {
+	if isStaff(actor) {
 		return nil
 	}
-	allowed, err := s.isTargetMember(ctx, actor.ID, targetType, targetID)
+	allowed, err := s.isTargetMember(ctx, actor.UserID, targetType, targetID)
 	if err != nil {
 		return err
 	}
@@ -145,7 +147,7 @@ func normalizeTargetType(raw string) (string, error) {
 		return domain.TargetTypeUser, nil
 	default:
 		// Path-parameter enum: a malformed value is a request-shape error -> 400
-		// (R30-5). Body enums keep their 422 semantics elsewhere.
+		// Body enums keep their 422 semantics elsewhere.
 		return "", problem.ErrInvalid("targetType 仅支持 CLASS/TEAM/USER")
 	}
 }

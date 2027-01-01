@@ -131,9 +131,9 @@ func (r *AccountRepo) HandlesByUserIDs(ctx context.Context, platform string, use
 }
 
 // ListAccountHandles returns the user's public OJ accounts sorted by platform:
-// server-channel bindings from oj.platform_accounts plus the handle recorded on
-// the representative plugin authorization when it is currently ACTIVE. Legacy
-// plugin rows in platform_accounts and inactive, blank or account-less grants
+// server bindings plus the effective plugin representative's recorded account when
+// it passes ojcatalog.PublicHandle (same rule as overview public_account and page
+// links). Legacy plugin rows and inactive, blank, invalid or account-less grants
 // never enter the projection; only platform and handle leave OJI.
 func (r *AccountRepo) ListAccountHandles(ctx context.Context, userID string) ([]app.AccountHandle, error) {
 	parsed, err := uuid.Parse(userID)
@@ -148,7 +148,9 @@ func (r *AccountRepo) ListAccountHandles(ctx context.Context, userID string) ([]
 	out := make([]app.AccountHandle, 0, len(rows))
 	for _, row := range rows {
 		if spec, ok := ojcatalog.ByCode(row.Platform); ok && spec.Channel == ojcatalog.ChannelServer {
-			out = append(out, app.AccountHandle{Platform: row.Platform, Username: row.Username})
+			if handle, ok := ojcatalog.PublicHandle(spec.Code, row.Username); ok {
+				out = append(out, app.AccountHandle{Platform: spec.Code, Username: handle})
+			}
 		}
 	}
 	authRows, err := queries.ListPluginAuthorizationsByUser(ctx, parsed)
@@ -199,7 +201,7 @@ func (r *AccountRepo) UsernameTaken(ctx context.Context, platform, username, exc
 
 // UserPlatformTaken reports whether the caller already bound this platform. The use case
 // pre-checks it so a serial duplicate answers 409 without touching the insert; the unique
-// constraint remains the authority for the concurrent case (I-169).
+// constraint remains the authority for the concurrent case.
 func (r *AccountRepo) UserPlatformTaken(ctx context.Context, userID, platform string) (bool, error) {
 	parsed, err := uuid.Parse(userID)
 	if err != nil {
@@ -373,7 +375,7 @@ func (r *AccountRepo) DeleteUserData(ctx context.Context, userID string) error {
 
 // mapBindingWriteError turns the two platform_accounts unique constraints into the
 // contract's 409 ALREADY_EXISTS. The pre-check cannot cover the concurrent case, so the
-// database rejection must not leak as a 500 INTERNAL (I-169).
+// database rejection must not leak as a 500 INTERNAL.
 func mapBindingWriteError(err error) error {
 	var pgErr *pgconn.PgError
 	if !errors.As(err, &pgErr) || pgErr.Code != "23505" {

@@ -75,7 +75,8 @@ func (permEnqueuer) InsertTx(context.Context, app.SyncJobEnvelope) (int64, error
 
 type permClock struct{}
 
-func (permClock) Now() time.Time { return time.Date(2026, 12, 9, 1, 0, 0, 0, time.UTC) }
+func (permClock) Now() time.Time                  { return time.Date(2026, 12, 9, 1, 0, 0, 0, time.UTC) }
+func (permClock) Since(t time.Time) time.Duration { return permClock{}.Now().Sub(t) }
 
 type permIDs struct{}
 
@@ -122,12 +123,8 @@ func TestPostSyncJobUserIDAuthorization(t *testing.T) {
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			store := &permStore{}
-			handler := NewSyncJobHandler(
-				stubSyncSessions{userID: tc.actor.UserID},
-				stubSyncRoles{principal: tc.actor},
-				newPermSyncJobService(store),
-			)
-			response, err := handler.PostSyncJob(context.Background(), syncJobRequestFor(tc.target))
+			handler := NewSyncJobHandler(newPermSyncJobService(store))
+			response, err := handler.PostSyncJob(actorContext(tc.actor), syncJobRequestFor(tc.target))
 			if tc.wantStatus != 202 {
 				if response != nil {
 					t.Fatalf("denied create must not return a response, got %T", response)

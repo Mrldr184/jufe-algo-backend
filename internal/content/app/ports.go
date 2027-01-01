@@ -19,11 +19,6 @@ import (
 // local copy) so the two sides cannot drift.
 type UserSummary = iamapp.UserSummary
 
-// IdentityReader loads user summaries by id (implemented by *iamapp.Reader).
-type IdentityReader interface {
-	GetUsersByIDs(ctx context.Context, userIDs []string) ([]UserSummary, error)
-}
-
 // ActiveUsersSource lists ACTIVE, non-deleted user ids. The broadcast fan-out
 // calls it when the River job runs, not when the broadcast is created.
 type ActiveUsersSource interface {
@@ -35,21 +30,6 @@ type ActiveUsersSource interface {
 // must fail when no ambient tx is present instead of opening a second one.
 type BroadcastEnqueuer interface {
 	EnqueueBroadcast(ctx context.Context, broadcastID uuid.UUID) error
-}
-
-// TxRunner runs fn in one PostgreSQL transaction (implemented by *platform/db.DB).
-type TxRunner interface {
-	WithTx(ctx context.Context, fn func(context.Context) error) error
-}
-
-// Clock is the injectable time source.
-type Clock interface {
-	Now() time.Time
-}
-
-// IDs mints UUIDv7 primary keys (implemented by *platform/ids.Generator).
-type IDs interface {
-	New() (uuid.UUID, error)
 }
 
 // AuditWriter is the ADM audit port (ADR-009); it must not join the caller's tx.

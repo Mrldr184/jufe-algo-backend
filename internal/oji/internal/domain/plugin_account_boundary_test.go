@@ -53,3 +53,32 @@ func TestPluginAuthorizationPublicAccountRejectsExpiryBoundary(t *testing.T) {
 		t.Fatalf("PublicAccount at exact expiry = (%q, %v), want hidden", got, ok)
 	}
 }
+
+// 公开 handle 的形态边界：64 / 20 位可公开，65 / 21 位隐藏（与 ojcatalog.PublicHandle 同规则）。
+func TestPluginAuthorizationPublicAccountHandleBoundaries(t *testing.T) {
+	now := time.Date(2026, 12, 24, 12, 0, 0, 0, time.UTC)
+	expires := now.Add(time.Hour)
+	active := func(platform, account string) domain.PluginAuthorization {
+		return domain.PluginAuthorization{
+			Platform: platform, Status: domain.AuthStatusActive, ExpiresAt: &expires, Account: account,
+		}
+	}
+	maxHandle := strings.Repeat("q", 64)
+	if got, ok := active("QOJ", maxHandle).PublicAccount(now); !ok || got != maxHandle {
+		t.Fatalf("64-char QOJ PublicAccount = (%q, %v), want visible", got, ok)
+	}
+	maxLuogu := strings.Repeat("1", 20)
+	if got, ok := active("LUOGU", maxLuogu).PublicAccount(now); !ok || got != maxLuogu {
+		t.Fatalf("20-digit LUOGU PublicAccount = (%q, %v), want visible", got, ok)
+	}
+	for _, tc := range []struct{ name, platform, account string }{
+		{"qoj 65 chars", "QOJ", strings.Repeat("q", 65)},
+		{"luogu 21 digits", "LUOGU", strings.Repeat("1", 21)},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			if got, ok := active(tc.platform, tc.account).PublicAccount(now); ok || got != "" {
+				t.Fatalf("PublicAccount = (%q, %v), want hidden", got, ok)
+			}
+		})
+	}
+}

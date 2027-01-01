@@ -316,7 +316,7 @@ func TestGoldenWindowTotalsAgreeWithHeatmap(t *testing.T) {
 	for _, day := range heatmap.Days {
 		submitSum += day.Submits
 	}
-	// 热力图区间 12-01..12-08 与 MONTH 窗口同一批流水（力扣没有流水，不再补贴）。
+	// 热力图区间 12-01..12-08 与 MONTH 窗口同一批流水（力扣没有流水，不补贴）。
 	if submitSum != month.Submits || heatmap.Totals.Submits != month.Submits {
 		t.Fatalf("热力图 SUBMIT 合计 %d / totals %d，want 与 month.submits=%d 一致（同一批流水）",
 			submitSum, heatmap.Totals.Submits, month.Submits)
@@ -428,7 +428,7 @@ func TestGoldenRankingsAgreeWithStatistics(t *testing.T) {
 			t.Fatalf("class_c2 team block %s = %+v，want %+v", pair.id, block, goldenClassTeam(pair.player))
 		}
 	}
-	// dave 已解决题数 = 力扣快照 total_ac（明细表已删除，不再取 GREATEST(明细, 汇总)）。
+	// dave 已解决题数 = 力扣快照 total_ac（明细表不存在，不取 GREATEST(明细, 汇总)）。
 	dave := findRow(t, globalCareer.Items, userDave)
 	if dave.Score != 5 {
 		t.Fatalf("dave career score = %d，want 5（力扣快照 total_ac）", dave.Score)

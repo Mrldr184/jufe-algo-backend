@@ -1,4 +1,4 @@
-// Package w5_test 是 W5（CUL/CNT/EXP/ADM 四域）的独立测试层。
+// Package w5_test 是 CUL/CNT/EXP/ADM 四域的独立测试层。
 //
 // 测试协议（《测试怎么做》）：只从规范（08/07/OpenAPI）推导用例，用模块构造函数 + 真
 // PostgreSQL 装配；不使用 cmd/server 全量组合根，也不改生产代码。
@@ -21,7 +21,6 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/textproto"
-	"strings"
 	"sync"
 	"testing"
 	"time"
@@ -39,11 +38,9 @@ import (
 	"jufe-algo/internal/iam"
 	iamapp "jufe-algo/internal/iam/app"
 	"jufe-algo/internal/ojdata"
-	ojdataapp "jufe-algo/internal/ojdata/app"
 	"jufe-algo/internal/oji"
 	ojiapp "jufe-algo/internal/oji/app"
 	"jufe-algo/internal/org"
-	orgapp "jufe-algo/internal/org/app"
 	"jufe-algo/internal/platform/clock"
 	"jufe-algo/internal/platform/db"
 	"jufe-algo/internal/platform/httpapi"
@@ -58,31 +55,18 @@ import (
 
 // ── 会话与 HTTP 装配 ────────────────────────────────────────────────────────
 
-// sessionCtxKey carries the test principal through the request context.
-type sessionCtxKey struct{}
-
-// headerSession reads the principal injected by the test HTTP wrapper. It stands
-// in for platform/session.Manager (the only fake at the HTTP boundary).
-type headerSession struct{}
-
-// UserID implements every domain's narrow session port.
-func (headerSession) UserID(ctx context.Context) string {
-	id, _ := ctx.Value(sessionCtxKey{}).(string)
-	return id
-}
-
 // contentPrivateHandler breaks the embedded-field name clash between IAM's and
 // CNT's PrivateHandler (same technique as cmd/server/private_handlers.go).
 type contentPrivateHandler = content.PrivateHandler
 
 // w5PrivateHandlers merges every private operation of the generated contract.
 //
-// Wired domains: CUL / CNT / EXP / ADM (the W5 slices this harness was built for)
+// Wired domains: CUL / CNT / EXP / ADM (the slices wired in this harness)
 // plus ORG for the roster single-row create test (POST /api/roster-students,
 // 《班级与名单》) — the same handler cmd/server mounts (serve.go). The remaining slices
 // stay nil-typed so the method set stays complete: an unexercised route panics
 // loudly, which is intentional — serving another domain must be a wiring decision,
-// never an accident. The slice list mirrors cmd/server, including the W4 TASK/TEAM
+// never an accident. The slice list mirrors cmd/server, including the TASK/TEAM
 // slices the merged contract adds.
 type w5PrivateHandlers struct {
 	*iam.PrivateHandler
@@ -103,7 +87,7 @@ type w5PrivateHandlers struct {
 	*adm.PrivateADMHandler
 }
 
-// Compile-time merge check (W7-R23): the generated private interface grows with
+// Compile-time merge check: the generated private interface grows with
 // every new operation (DeleteUser is the latest), and a missing method would only
 // surface as a compile error at the newPrivateHTTPHandler call. DeleteUser comes
 // from the embedded *iam.PrivateHandler; its route stays unexercised here because
@@ -112,9 +96,12 @@ type w5PrivateHandlers struct {
 var _ privateapi.StrictServerInterface = (*w5PrivateHandlers)(nil)
 
 // newPrivateHTTPHandler mounts the generated strict-server router with the same
-// problem+json error mapping as the composition root, plus the test-session
-// injection middleware (X-Test-User header → request context).
-func newPrivateHTTPHandler(h privateapi.StrictServerInterface, logger *slog.Logger) http.Handler {
+// problem+json error mapping as the composition root, plus the test-caller
+// injection middleware: X-Test-User names an account, which is resolved through
+// IAM's reader (the production PrincipalSource) into the principal the platform
+// router would put in the request context.
+func newPrivateHTTPHandler(h privateapi.StrictServerInterface, logger *slog.Logger,
+	identities *iamapp.Reader) http.Handler {
 	strict := privateapi.NewStrictHandlerWithOptions(h, nil, privateapi.StrictHTTPServerOptions{
 		RequestErrorHandlerFunc: func(w http.ResponseWriter, r *http.Request, _ error) {
 			problem.Write(w, r, problem.FromError(problem.ErrInvalid("请求体不是合法的 JSON 或字段类型不正确。")))
@@ -136,7 +123,12 @@ func newPrivateHTTPHandler(h privateapi.StrictServerInterface, logger *slog.Logg
 		}
 		r = r.WithContext(problem.WithTraceID(r.Context(), traceID))
 		if uid := r.Header.Get("X-Test-User"); uid != "" {
-			r = r.WithContext(context.WithValue(r.Context(), sessionCtxKey{}, uid))
+			principal, err := identities.Principal(r.Context(), uid)
+			if err != nil {
+				problem.Write(w, r, problem.FromError(err))
+				return
+			}
+			r = r.WithContext(testutil.PrincipalContext(r.Context(), principal))
 		}
 		router.ServeHTTP(w, r)
 	})
@@ -184,18 +176,8 @@ type w5Stack struct {
 // Without JUFE_TEST_POSTGRES_DSN the test is skipped by testutil.NewTestDatabase.
 func newW5Stack(t *testing.T) *w5Stack {
 	t.Helper()
-	dsn := testutil.NewTestDatabase(t)
-	testutil.ApplyMigrations(t, dsn)
-
-	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
-	defer cancel()
-
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	database, err := db.New(ctx, db.Config{URL: dsn}, logger)
-	if err != nil {
-		t.Fatalf("open database: %v", err)
-	}
-	t.Cleanup(database.Close)
+	database, dsn := testutil.NewTestDB(t)
 	pool := database.Pool()
 	clk := clock.System{}
 	idGen := ids.New(clk)
@@ -211,17 +193,14 @@ func newW5Stack(t *testing.T) *w5Stack {
 	orgModule := org.New(org.Deps{
 		Database: database, Clock: clk, Audit: auditWriter, Logger: logger,
 		IAMReader: iamModule.Reader, UserReader: iamModule.Reader,
-		Registrar: iamModule.Registration, Sessions: headerSession{},
+		Registrar: iamModule.Registration,
 		// Production wires IAM's name projection into ORG's transaction
 		// (domain_wiring.go); the roster single-row create test needs it for
 		// "已认领学号同步姓名".
 		NameSyncer: iamModule.NameSync,
 	})
 	ojdataModule := ojdata.New(ojdata.Deps{
-		Pool: pool, Clock: clk, IDs: idGen, TxRunner: database, Logger: logger,
-		Principal: func(context.Context) (ojdataapp.Principal, error) {
-			return ojdataapp.Principal{}, nil
-		},
+		Pool: pool, Clock: clk, IDs: idGen, Tx: database, Logger: logger,
 	})
 	teamModule := team.New(team.Deps{
 		Database: database, Clock: clk, IDs: idGen, Audit: auditWriter, Logger: logger,
@@ -239,7 +218,7 @@ func newW5Stack(t *testing.T) *w5Stack {
 
 	uploadDir := t.TempDir()
 	cultureModule := culture.New(culture.Deps{
-		DB: database, Sessions: headerSession{}, Clock: clk, IDs: idGen,
+		DB: database, Clock: clk, IDs: idGen,
 		Audit: auditWriter, IAMReader: iamModule.Reader,
 		UploadDir: uploadDir, Logger: logger,
 	})
@@ -247,7 +226,6 @@ func newW5Stack(t *testing.T) *w5Stack {
 	broadcastEnqueuer := &fakeBroadcastEnqueuer{}
 	contentModule := content.New(content.Deps{
 		Database: database, Clock: clk, IDs: idGen, Audit: auditWriter,
-		Sessions:       headerSession{},
 		IdentityReader: iamModule.Reader, ActiveUsers: iamModule.Reader,
 		BroadcastEnqueuer: broadcastEnqueuer, Logger: logger,
 	})
@@ -255,12 +233,11 @@ func newW5Stack(t *testing.T) *w5Stack {
 	exportEnqueuer := &fakeExportEnqueuer{}
 	exportModule := export.New(export.Deps{
 		Database: database, Clock: clk, IDs: idGen, Audit: auditWriter,
-		Sessions:    headerSession{},
-		Identities:  iamIdentityAdapter{reader: iamModule.Reader},
-		Org:         orgReaderAdapter{reader: orgModule.Reader},
+		Identities:  testutil.IAMExportSource(iamModule.Reader),
+		Org:         testutil.OrgExportSource(orgModule.Reader),
 		Team:        w5TeamSourceAdapter{reader: teamModule.Reader},
 		Task:        w5TaskSourceAdapter{reader: taskModule.Reader},
-		Submissions: submissionAdapter{service: ojdataModule.Export},
+		Submissions: testutil.OJDExportSource(ojdataModule.Export),
 		Enqueuer:    exportEnqueuer,
 		ExportDir:   t.TempDir(),
 		Logger:      logger,
@@ -268,8 +245,8 @@ func newW5Stack(t *testing.T) *w5Stack {
 
 	admModule := adm.New(adm.Deps{
 		Database: database, Clock: clk, IDs: idGen,
-		Audit:    nil, // module-owned writer (with the UUIDv7 seam)
-		Sessions: headerSession{}, Identities: iamModule.Reader, Logger: logger,
+		Audit:      nil, // module-owned writer (with the UUIDv7 seam)
+		Identities: iamModule.Reader, Logger: logger,
 		Reports: admapp.PeriodReportSources{
 			IAM: iamModule.Report, ORG: orgModule.Report, Team: teamModule.Report, Task: taskModule.Report,
 			OJD: ojdataModule.Report, OJI: zeroOJIReportSource{}, Culture: cultureModule.Report,
@@ -278,7 +255,7 @@ func newW5Stack(t *testing.T) *w5Stack {
 	})
 
 	handlers := &w5PrivateHandlers{
-		// ORG serves the roster single-row create route (《班级与名单》); the W5 harness
+		// ORG serves the roster single-row create route (《班级与名单》); the harness
 		// previously left it nil, which panicked on POST /api/roster-students.
 		PrivateOrgHandler:     orgModule.Private,
 		PrivateCultureHandler: cultureModule.Private,
@@ -292,13 +269,13 @@ func newW5Stack(t *testing.T) *w5Stack {
 		Culture: cultureModule, Content: contentModule, Export: exportModule, Adm: admModule,
 		ExportEnqueuer: exportEnqueuer, BroadcastEnqueuer: broadcastEnqueuer,
 		UploadDir: uploadDir,
-		HTTP:      newPrivateHTTPHandler(handlers, logger),
+		HTTP:      newPrivateHTTPHandler(handlers, logger, iamModule.Reader),
 	}
 }
 
 // ── 跨域适配器（与 cmd/server 相同的接线形状）──────────────────────────────
 
-// zeroOJIReportSource keeps the W5 harness independent of OJI's full pipeline;
+// zeroOJIReportSource keeps the harness independent of OJI's full pipeline;
 // its report endpoints are covered by the dedicated period-report integration tests.
 type zeroOJIReportSource struct{}
 
@@ -315,63 +292,6 @@ type emptyConfig struct{}
 
 func (emptyConfig) Get(context.Context, string) (json.RawMessage, error) {
 	return nil, iamapp.ErrConfigNotFound
-}
-
-// iamIdentityAdapter maps IAM's projections onto the EXP ports.
-type iamIdentityAdapter struct{ reader *iamapp.Reader }
-
-func (a iamIdentityAdapter) GetUsersByIDs(ctx context.Context, userIDs []string) ([]exportapp.UserSummary, error) {
-	users, err := a.reader.GetUsersByIDs(ctx, userIDs)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]exportapp.UserSummary, 0, len(users))
-	for _, user := range users {
-		out = append(out, exportapp.UserSummary{ID: user.ID, Username: user.Username, Name: user.Name, Role: user.Role})
-	}
-	return out, nil
-}
-
-func (a iamIdentityAdapter) GetExportIdentities(ctx context.Context, userIDs []string) (map[string]exportapp.ExportIdentity, error) {
-	raw, err := a.reader.GetExportIdentities(ctx, userIDs)
-	if err != nil {
-		return nil, err
-	}
-	out := make(map[string]exportapp.ExportIdentity, len(raw))
-	for id, identity := range raw {
-		out[id] = exportapp.ExportIdentity{StudentID: identity.StudentID, Name: identity.Name, Username: identity.Username}
-	}
-	return out, nil
-}
-
-// orgReaderAdapter maps ORG's reader onto the EXP ports.
-type orgReaderAdapter struct{ reader *orgapp.Reader }
-
-func (a orgReaderAdapter) GetClassBrief(ctx context.Context, classID string) (exportapp.ClassBrief, error) {
-	brief, err := a.reader.GetClassBrief(ctx, classID)
-	if err != nil {
-		return exportapp.ClassBrief{}, orgapp.AsProblem(err)
-	}
-	return exportapp.ClassBrief{ID: brief.ID, Type: brief.Type, Name: brief.Name}, nil
-}
-
-func (a orgReaderAdapter) ListClassMembers(ctx context.Context, classID, classType string) ([]string, error) {
-	return a.reader.ListClassMembers(ctx, classID, classType)
-}
-
-func (a orgReaderAdapter) GetUserOrg(ctx context.Context, userID string) (exportapp.UserOrg, error) {
-	userOrg, err := a.reader.GetUserOrg(ctx, userID)
-	if err != nil {
-		return exportapp.UserOrg{}, err
-	}
-	out := exportapp.UserOrg{}
-	if userOrg.AdminClass != nil {
-		out.AdminClassID = userOrg.AdminClass.ID
-	}
-	if userOrg.ElectiveClass != nil {
-		out.ElectiveClassID = userOrg.ElectiveClass.ID
-	}
-	return out, nil
 }
 
 // w5TaskTeamDirectory adapts TEAM's Reader to TASK's TeamDirectory port.
@@ -438,31 +358,6 @@ func (a w5TaskSourceAdapter) TaskMembers(ctx context.Context, taskID string) ([]
 	return out, nil
 }
 
-// submissionAdapter maps OJD's export read model onto the EXP port.
-type submissionAdapter struct{ service *ojdataapp.ExportService }
-
-func (a submissionAdapter) ExportPage(ctx context.Context, userID string, query exportapp.ExportQuery,
-	after exportapp.ExportCursor, limit int) ([]exportapp.ExportRow, exportapp.ExportCursor, error) {
-	rows, next, err := a.service.ExportPage(ctx, userID, ojdataapp.ExportQuery{
-		From: query.From, To: query.To, Platforms: query.Platforms, OnlyAC: query.OnlyAC,
-	}, ojdataapp.ExportCursor{SubmittedAt: after.SubmittedAt, ID: after.ID}, limit)
-	if err != nil {
-		return nil, exportapp.ExportCursor{}, err
-	}
-	out := make([]exportapp.ExportRow, 0, len(rows))
-	for _, row := range rows {
-		out = append(out, exportapp.ExportRow{ID: row.ID, SubmittedAt: row.SubmittedAt, Platform: row.Platform,
-			ProblemKey: row.ProblemKey, ProblemName: row.ProblemName, Verdict: row.Verdict})
-	}
-	return out, exportapp.ExportCursor{SubmittedAt: next.SubmittedAt, ID: next.ID}, nil
-}
-
-func (a submissionAdapter) CountExportRows(ctx context.Context, userIDs []string, query exportapp.ExportQuery) (int64, error) {
-	return a.service.CountExportRows(ctx, userIDs, ojdataapp.ExportQuery{
-		From: query.From, To: query.To, Platforms: query.Platforms, OnlyAC: query.OnlyAC,
-	})
-}
-
 // fakeExportEnqueuer records InsertTx calls (the River seam) so tests can drive
 // the worker body explicitly (worker.Run) instead of a real River client.
 type fakeExportEnqueuer struct {
@@ -504,25 +399,22 @@ func (f *fakeBroadcastEnqueuer) IDs() []uuid.UUID {
 
 // ── HTTP 测试辅助 ───────────────────────────────────────────────────────────
 
-// httpResponse is one fully-read HTTP response.
-type httpResponse struct {
-	Status int
-	Header http.Header
-	Body   []byte
-	// RequestID is the X-Request-ID the harness attached to the request, so
-	// audit assertions can match request_id exactly.
-	RequestID string
-}
-
-func (r httpResponse) String() string {
-	return fmt.Sprintf("status=%d headers=%v body=%s", r.Status, r.Header, string(r.Body))
-}
+// httpResponse keeps the local name for the shared response shape; RequestID
+// carries the X-Request-ID attached to the request so audit assertions can
+// match request_id exactly.
+type httpResponse = testutil.Response
 
 // request performs one HTTP request against the assembled private surface.
 //
 // unsafe methods carry X-CSRF-Token: the generated router binds the required
 // header (the real value check is middleware outside this harness).
 func (s *w5Stack) request(t *testing.T, method, path, userID string, body []byte, contentType string) httpResponse {
+	t.Helper()
+	return s.requestWithHeaders(t, method, path, userID, body, contentType, nil)
+}
+
+// requestWithHeaders is request plus extra headers set after the harness defaults.
+func (s *w5Stack) requestWithHeaders(t *testing.T, method, path, userID string, body []byte, contentType string, headers map[string]string) httpResponse {
 	t.Helper()
 	req := httptest.NewRequest(method, path, bytes.NewReader(body))
 	req.Header.Set("X-Request-ID", "w5-test-"+uuid.NewString())
@@ -535,22 +427,16 @@ func (s *w5Stack) request(t *testing.T, method, path, userID string, body []byte
 	if method != http.MethodGet && method != http.MethodHead && method != http.MethodOptions {
 		req.Header.Set("X-CSRF-Token", "test-csrf-token")
 	}
+	for key, value := range headers {
+		req.Header.Set(key, value)
+	}
 	return s.serve(t, req)
 }
 
 // serve executes one prepared request and reads the response.
 func (s *w5Stack) serve(t *testing.T, req *http.Request) httpResponse {
 	t.Helper()
-	requestID := req.Header.Get("X-Request-ID")
-	recorder := httptest.NewRecorder()
-	s.HTTP.ServeHTTP(recorder, req)
-	result := recorder.Result()
-	defer func() { _ = result.Body.Close() }()
-	raw, err := io.ReadAll(result.Body)
-	if err != nil {
-		t.Fatalf("%s %s: read body: %v", req.Method, req.URL.Path, err)
-	}
-	return httpResponse{Status: result.StatusCode, Header: result.Header, Body: raw, RequestID: requestID}
+	return testutil.Serve(t, s.HTTP, req)
 }
 
 // doJSON performs a JSON request.
@@ -558,11 +444,7 @@ func (s *w5Stack) doJSON(t *testing.T, method, path, userID string, payload any)
 	t.Helper()
 	var raw []byte
 	if payload != nil {
-		encoded, err := json.Marshal(payload)
-		if err != nil {
-			t.Fatalf("marshal request: %v", err)
-		}
-		raw = encoded
+		raw = testutil.JSONBytes(t, payload)
 	}
 	return s.request(t, method, path, userID, raw, "application/json")
 }
@@ -570,21 +452,51 @@ func (s *w5Stack) doJSON(t *testing.T, method, path, userID string, payload any)
 // postJSONWith is POST with extra headers (Idempotency-Key).
 func (s *w5Stack) postJSONWith(t *testing.T, path, userID string, payload any, headers map[string]string) httpResponse {
 	t.Helper()
-	encoded, err := json.Marshal(payload)
-	if err != nil {
-		t.Fatalf("marshal request: %v", err)
+	return s.requestWithHeaders(t, http.MethodPost, path, userID, testutil.JSONBytes(t, payload), "application/json", headers)
+}
+
+// getWith is GET with extra request headers (Range, If-None-Match).
+func (s *w5Stack) getWith(t *testing.T, path, userID string, headers map[string]string) httpResponse {
+	t.Helper()
+	return s.requestWithHeaders(t, http.MethodGet, path, userID, nil, "", headers)
+}
+
+// pageIDs projects one list page onto its item ids.
+func pageIDs(page map[string]any) []string {
+	items, _ := page["items"].([]any)
+	ids := make([]string, 0, len(items))
+	for _, item := range items {
+		row, _ := item.(map[string]any)
+		id, _ := row["id"].(string)
+		ids = append(ids, id)
 	}
-	req := httptest.NewRequest(http.MethodPost, path, bytes.NewReader(encoded))
-	req.Header.Set("Content-Type", "application/json")
-	req.Header.Set("X-CSRF-Token", "test-csrf-token")
-	req.Header.Set("X-Request-ID", "w5-test-"+uuid.NewString())
-	if userID != "" {
-		req.Header.Set("X-Test-User", userID)
+	return ids
+}
+
+// collectPageIDs walks a cursor-paginated list and returns all item ids.
+func (s *w5Stack) collectPageIDs(t *testing.T, path, userID string, maxPages int) []string {
+	t.Helper()
+	return s.collectPageIDsLimited(t, path, userID, maxPages, 0)
+}
+
+// collectPageIDsLimited is collectPageIDs that also enforces a per-page item
+// ceiling when maxPerPage > 0.
+func (s *w5Stack) collectPageIDsLimited(t *testing.T, path, userID string, maxPages, maxPerPage int) []string {
+	t.Helper()
+	ids := make([]string, 0)
+	for page := 0; page < maxPages && path != ""; page++ {
+		resp := s.get(t, path, userID)
+		requireStatus(t, resp, http.StatusOK)
+		body := decodeMap(t, resp)
+		items, _ := body["items"].([]any)
+		if maxPerPage > 0 && len(items) > maxPerPage {
+			t.Fatalf("page size = %d, want <= %d", len(items), maxPerPage)
+		}
+		ids = append(ids, pageIDs(body)...)
+		next, _ := body["next"].(string)
+		path = next
 	}
-	for key, value := range headers {
-		req.Header.Set(key, value)
-	}
-	return s.serve(t, req)
+	return ids
 }
 
 // uploadFile posts one multipart image part with an explicit declared Content-Type.
@@ -610,63 +522,20 @@ func (s *w5Stack) uploadFile(t *testing.T, userID, filename, declaredMIME string
 
 // ── 断言辅助 ───────────────────────────────────────────────────────────────
 
-// requireStatus fails with the full response when the status differs.
-func requireStatus(t *testing.T, resp httpResponse, want int) {
-	t.Helper()
-	if resp.Status != want {
-		t.Fatalf("status = %d, want %d; %s", resp.Status, want, resp)
-	}
-}
-
-// requireProblem asserts a problem+json status and stable code.
-func requireProblem(t *testing.T, resp httpResponse, status int, code string) {
-	t.Helper()
-	requireStatus(t, resp, status)
-	if got := resp.Header.Get("Content-Type"); !strings.HasPrefix(got, "application/problem+json") {
-		t.Fatalf("content-type = %q, want application/problem+json", got)
-	}
-	var body struct {
-		Status int    `json:"status"`
-		Code   string `json:"code"`
-	}
-	if err := json.Unmarshal(resp.Body, &body); err != nil {
-		t.Fatalf("decode problem: %v; body=%s", err, resp.Body)
-	}
-	if body.Status != status || body.Code != code {
-		t.Fatalf("problem = %d/%s, want %d/%s; body=%s", body.Status, body.Code, status, code, resp.Body)
-	}
-}
+// Assertion helpers keep their local names while delegating to testutil so the
+// existing w5 cases stay readable.
+var (
+	requireStatus         = testutil.RequireStatus
+	requireProblem        = testutil.RequireProblem
+	decodeMap             = testutil.DecodeMap
+	requireHeader         = testutil.RequireHeader
+	requireContainsHeader = testutil.RequireContainsHeader
+)
 
 // decodeJSON decodes the response body into T.
 func decodeJSON[T any](t *testing.T, resp httpResponse) T {
 	t.Helper()
-	var out T
-	if err := json.Unmarshal(resp.Body, &out); err != nil {
-		t.Fatalf("decode body: %v; body=%s", err, resp.Body)
-	}
-	return out
-}
-
-// decodeMap decodes the response body into a generic JSON object.
-func decodeMap(t *testing.T, resp httpResponse) map[string]any {
-	t.Helper()
-	return decodeJSON[map[string]any](t, resp)
-}
-
-// requireHeader asserts one exact response header value.
-func requireHeader(t *testing.T, resp httpResponse, name, want string) {
-	t.Helper()
-	if got := resp.Header.Get(name); got != want {
-		t.Fatalf("header %s = %q, want %q", name, got, want)
-	}
-}
-
-// requireContainsHeader asserts a header exists and contains a substring.
-func requireContainsHeader(t *testing.T, resp httpResponse, name, want string) {
-	t.Helper()
-	if got := resp.Header.Get(name); !strings.Contains(got, want) {
-		t.Fatalf("header %s = %q, want substring %q", name, got, want)
-	}
+	return testutil.DecodeJSON[T](t, resp)
 }
 
 // ── 数据夹具 ───────────────────────────────────────────────────────────────
@@ -770,10 +639,4 @@ func pngBytes(t *testing.T, width, height int) []byte {
 func (s *w5Stack) get(t *testing.T, path, userID string) httpResponse {
 	t.Helper()
 	return s.request(t, http.MethodGet, path, userID, nil, "")
-}
-
-// uuidForTest mints a random UUID for fixtures that need a stable id upfront.
-func uuidForTest(t *testing.T) uuid.UUID {
-	t.Helper()
-	return uuid.New()
 }

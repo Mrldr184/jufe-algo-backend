@@ -1,6 +1,6 @@
 package http_test
 
-// 独立验证（t29）· ADMIN 系统健康接口的降级语义（L2，无数据库）。
+// ADMIN 系统健康接口的降级语义（L2，无数据库）。
 //
 // 口径来源（private.yaml#getAdminSystemHealth + 《用户与登录》）：
 //   - 降级是「body 里的信息」而不是 HTTP 失败：本接口恒 200，返回
@@ -19,8 +19,6 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/google/uuid"
-
 	privateapi "jufe-algo/api/gen/go/private"
 	admapp "jufe-algo/internal/adm/app"
 	admhttp "jufe-algo/internal/adm/internal/http"
@@ -36,21 +34,12 @@ func degradedSnapshot(context.Context) admapp.HealthSnapshot {
 	}
 }
 
-// degradedAdminHandler wires the real ADM handler around the degraded snapshot.
-func degradedAdminHandler() *admhttp.PrivateHandler {
-	adminID := uuid.NewString()
-	users := &fakeUsers{summaries: map[string]admapp.UserSummary{
-		adminID: {ID: adminID, Username: "t29_ops_admin", Name: "运维管理员", Role: "ADMIN"},
-	}}
-	return admhttp.NewPrivateHandler(nil, nil, users, &fakeSessions{id: adminID}, nil, degradedSnapshot)
-}
-
 // TestAdminSystemHealthDegradedStays200 pins the deliberate status-code difference
 // from /healthz: the private API renders failures as problem+json, so a 503 would
 // throw away the body the admin page needs.
 func TestAdminSystemHealthDegradedStays200(t *testing.T) {
-	response, err := degradedAdminHandler().GetAdminSystemHealth(
-		context.Background(), privateapi.GetAdminSystemHealthRequestObject{})
+	response, err := adminHealthHandler(degradedSnapshot).GetAdminSystemHealth(
+		adminCallerContext(), privateapi.GetAdminSystemHealthRequestObject{})
 	if err != nil {
 		t.Fatalf("GetAdminSystemHealth = %v, want a response (degraded is not an HTTP error)", err)
 	}
@@ -120,13 +109,8 @@ func TestAdminSystemHealthDegradedBodyMatchesHealthzSnapshot(t *testing.T) {
 			RiverQueued: snapshot.River.Queued, Version: snapshot.Version,
 		}
 	}
-	adminID := uuid.NewString()
-	handler := admhttp.NewPrivateHandler(nil, nil,
-		&fakeUsers{summaries: map[string]admapp.UserSummary{
-			adminID: {ID: adminID, Username: "t29_equal_admin", Name: "运维", Role: "ADMIN"},
-		}},
-		&fakeSessions{id: adminID}, nil, provider)
-	response, err := handler.GetAdminSystemHealth(context.Background(), privateapi.GetAdminSystemHealthRequestObject{})
+	handler := admhttp.NewPrivateHandler(nil, nil, nil, provider)
+	response, err := handler.GetAdminSystemHealth(adminCallerContext(), privateapi.GetAdminSystemHealthRequestObject{})
 	if err != nil {
 		t.Fatalf("GetAdminSystemHealth = %v", err)
 	}

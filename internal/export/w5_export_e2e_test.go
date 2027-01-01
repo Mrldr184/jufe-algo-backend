@@ -16,6 +16,7 @@ import (
 	"log/slog"
 	"net/http/httptest"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -43,7 +44,7 @@ func TestExportUserJobEndToEnd(t *testing.T) {
 	stack.seedSubmission(t, student.ID, "CODEFORCES", "1679-B", "Theatre Square", "AC", base)
 	stack.seedSubmission(t, student.ID, "ATCODER", "abc372_c", "ABC372 C", "WRONG_ANSWER", base.Add(time.Minute))
 
-	stack.session.set(student.ID)
+	stack.caller.set(student.ID)
 	actor, err := stack.service.Identify(ctx, student.ID.String())
 	if err != nil {
 		t.Fatalf("identify: %v", err)
@@ -67,11 +68,11 @@ func TestExportUserJobEndToEnd(t *testing.T) {
 	if done.Status != domain.StatusSucceeded || done.Rows != 2 || done.Students != 1 || done.Bytes == 0 || !done.Downloadable {
 		t.Fatalf("finished job = %+v", done.Job)
 	}
-	if !containsAction(stack.audit.actions(), "export.job.create") || !containsAction(stack.audit.actions(), "export.job.succeed") {
-		t.Fatalf("audit actions = %v", stack.audit.actions())
+	if !slices.Contains(stack.audit.Actions(), "export.job.create") || !slices.Contains(stack.audit.Actions(), "export.job.succeed") {
+		t.Fatalf("audit actions = %v", stack.audit.Actions())
 	}
 
-	download, err := stack.service.Download(ctx, actor.ID, view.ID)
+	download, err := stack.service.Download(ctx, actor, view.ID)
 	if err != nil {
 		t.Fatalf("download metadata: %v", err)
 	}
@@ -94,14 +95,11 @@ func TestExportUserJobEndToEnd(t *testing.T) {
 	}
 
 	handler := newExportHandler(stack)
-	fileResponse, err := handler.GetExportJobFile(ctx, privateapi.GetExportJobFileRequestObject{Id: openapi_types.UUID(view.ID)})
+	fileResponse, err := handler.GetExportJobFile(stack.callerCtx(t, ctx), privateapi.GetExportJobFileRequestObject{Id: openapi_types.UUID(view.ID)})
 	if err != nil {
 		t.Fatalf("file handler: %v", err)
 	}
-	recorder := httptest.NewRecorder()
-	if err := fileResponse.VisitGetExportJobFileResponse(recorder); err != nil {
-		t.Fatalf("visit: %v", err)
-	}
+	recorder := visitFileResponse(t, fileResponse)
 	if recorder.Code != 200 {
 		t.Fatalf("download status = %d", recorder.Code)
 	}
@@ -121,32 +119,26 @@ func TestExportUserJobEndToEnd(t *testing.T) {
 		t.Fatal("served body differs from the stored artifact")
 	}
 
-	// 条件请求（W5-R10(b)）：命中 → 304 且无 body；不匹配 → 200 + 同一 ETag。
+	// 条件请求：命中 → 304 且无 body；不匹配 → 200 + 同一 ETag。
 	etag := headers.Get("ETag")
-	notModified, err := handler.GetExportJobFile(ctx, privateapi.GetExportJobFileRequestObject{
+	notModified, err := handler.GetExportJobFile(stack.callerCtx(t, ctx), privateapi.GetExportJobFileRequestObject{
 		Id: openapi_types.UUID(view.ID), Params: privateapi.GetExportJobFileParams{IfNoneMatch: &etag},
 	})
 	if err != nil {
 		t.Fatalf("conditional file handler: %v", err)
 	}
-	notModifiedRecorder := httptest.NewRecorder()
-	if err := notModified.VisitGetExportJobFileResponse(notModifiedRecorder); err != nil {
-		t.Fatalf("conditional visit: %v", err)
-	}
+	notModifiedRecorder := visitFileResponse(t, notModified)
 	if notModifiedRecorder.Code != 304 || notModifiedRecorder.Body.Len() != 0 {
 		t.Fatalf("conditional status/body = %d/%d, want 304/0", notModifiedRecorder.Code, notModifiedRecorder.Body.Len())
 	}
 	staleETag := `"sha256-0000000000000000"`
-	stale, err := handler.GetExportJobFile(ctx, privateapi.GetExportJobFileRequestObject{
+	stale, err := handler.GetExportJobFile(stack.callerCtx(t, ctx), privateapi.GetExportJobFileRequestObject{
 		Id: openapi_types.UUID(view.ID), Params: privateapi.GetExportJobFileParams{IfNoneMatch: &staleETag},
 	})
 	if err != nil {
 		t.Fatalf("stale conditional handler: %v", err)
 	}
-	staleRecorder := httptest.NewRecorder()
-	if err := stale.VisitGetExportJobFileResponse(staleRecorder); err != nil {
-		t.Fatalf("stale visit: %v", err)
-	}
+	staleRecorder := visitFileResponse(t, stale)
 	if staleRecorder.Code != 200 || staleRecorder.Header().Get("ETag") != etag || !bytes.Equal(staleRecorder.Body.Bytes(), content) {
 		t.Fatalf("stale conditional status/etag = %d/%q, want 200 + %q + full body",
 			staleRecorder.Code, staleRecorder.Header().Get("ETag"), etag)
@@ -154,20 +146,17 @@ func TestExportUserJobEndToEnd(t *testing.T) {
 
 	full := download.Size
 	rangeHeader := "bytes=0-9"
-	ranged, err := handler.GetExportJobFile(ctx, privateapi.GetExportJobFileRequestObject{
+	ranged, err := handler.GetExportJobFile(stack.callerCtx(t, ctx), privateapi.GetExportJobFileRequestObject{
 		Id: openapi_types.UUID(view.ID), Params: privateapi.GetExportJobFileParams{Range: &rangeHeader},
 	})
 	if err != nil {
 		t.Fatalf("range handler: %v", err)
 	}
-	rangeRecorder := httptest.NewRecorder()
-	if err := ranged.VisitGetExportJobFileResponse(rangeRecorder); err != nil {
-		t.Fatalf("range visit: %v", err)
-	}
+	rangeRecorder := visitFileResponse(t, ranged)
 	if rangeRecorder.Code != 206 {
 		t.Fatalf("range status = %d", rangeRecorder.Code)
 	}
-	if got := rangeRecorder.Header().Get("Content-Range"); got != "bytes 0-9/"+itoa64(full) {
+	if got := rangeRecorder.Header().Get("Content-Range"); got != "bytes 0-9/"+strconv.FormatInt(full, 10) {
 		t.Fatalf("content-range = %q", got)
 	}
 	if !bytes.Equal(rangeRecorder.Body.Bytes(), content[:10]) {
@@ -175,7 +164,7 @@ func TestExportUserJobEndToEnd(t *testing.T) {
 	}
 
 	badRange := "bytes=9-0"
-	if _, err := handler.GetExportJobFile(ctx, privateapi.GetExportJobFileRequestObject{
+	if _, err := handler.GetExportJobFile(stack.callerCtx(t, ctx), privateapi.GetExportJobFileRequestObject{
 		Id: openapi_types.UUID(view.ID), Params: privateapi.GetExportJobFileParams{Range: &badRange},
 	}); err == nil || problemStatus(err) != 400 {
 		t.Fatalf("invalid range error = %v, want 400", err)
@@ -184,8 +173,8 @@ func TestExportUserJobEndToEnd(t *testing.T) {
 	// Non-owner download is 404 (no existence leak).
 	other := stackUser{ID: uuid.New(), StudentID: "2202500002", Name: "李四", Username: "lisi", Role: "STUDENT"}
 	stack.seedUser(t, other)
-	stack.session.set(other.ID)
-	if _, err := handler.GetExportJobFile(ctx, privateapi.GetExportJobFileRequestObject{Id: openapi_types.UUID(view.ID)}); err == nil || problemStatus(err) != 404 {
+	stack.caller.set(other.ID)
+	if _, err := handler.GetExportJobFile(stack.callerCtx(t, ctx), privateapi.GetExportJobFileRequestObject{Id: openapi_types.UUID(view.ID)}); err == nil || problemStatus(err) != 404 {
 		t.Fatalf("non-owner download error = %v, want 404", err)
 	}
 }
@@ -207,7 +196,7 @@ func TestExportClassZipAndAssistantScope(t *testing.T) {
 	base := time.Date(2026, 12, 2, 8, 0, 0, 0, time.UTC)
 	stack.seedSubmission(t, first.ID, "CODEFORCES", "1-A", "Theatre Square", "AC", base)
 
-	stack.session.set(assistant.ID)
+	stack.caller.set(assistant.ID)
 	actor, err := stack.service.Identify(ctx, assistant.ID.String())
 	if err != nil {
 		t.Fatalf("identify assistant: %v", err)
@@ -232,7 +221,7 @@ func TestExportClassZipAndAssistantScope(t *testing.T) {
 	if string(done.PackageFormat) != string(domain.PackageZip) {
 		t.Fatalf("package format = %s", done.PackageFormat)
 	}
-	download, err := stack.service.Download(ctx, actor.ID, view.ID)
+	download, err := stack.service.Download(ctx, actor, view.ID)
 	if err != nil {
 		t.Fatalf("download: %v", err)
 	}
@@ -305,7 +294,7 @@ func TestExportClassZipAndAssistantScope(t *testing.T) {
 	}
 
 	// ADMIN/TEACHER are not scope-restricted: any existing class is exportable.
-	stack.session.set(admin.ID)
+	stack.caller.set(admin.ID)
 	adminActor, err := stack.service.Identify(ctx, admin.ID.String())
 	if err != nil {
 		t.Fatalf("identify admin: %v", err)
@@ -326,7 +315,7 @@ func TestExportIdempotencyAndLimits(t *testing.T) {
 	ctx := context.Background()
 	student := stackUser{ID: uuid.New(), StudentID: "2202500021", Name: "王五", Username: "wangwu", Role: "STUDENT"}
 	stack.seedUser(t, student)
-	stack.session.set(student.ID)
+	stack.caller.set(student.ID)
 	handler := newExportHandler(stack)
 
 	body := func(format privateapi.ExportFormat) *privateapi.ExportJobCreateRequest {
@@ -339,7 +328,7 @@ func TestExportIdempotencyAndLimits(t *testing.T) {
 		}
 	}
 
-	first, err := handler.PostExportJob(ctx, request("idem-key-0001", privateapi.CSV))
+	first, err := handler.PostExportJob(stack.callerCtx(t, ctx), request("idem-key-0001", privateapi.CSV))
 	if err != nil {
 		t.Fatalf("first create: %v", err)
 	}
@@ -352,7 +341,7 @@ func TestExportIdempotencyAndLimits(t *testing.T) {
 	}
 	jobID := created.Body.Id
 
-	replay, err := handler.PostExportJob(ctx, request("idem-key-0001", privateapi.CSV))
+	replay, err := handler.PostExportJob(stack.callerCtx(t, ctx), request("idem-key-0001", privateapi.CSV))
 	if err != nil {
 		t.Fatalf("replay: %v", err)
 	}
@@ -361,15 +350,15 @@ func TestExportIdempotencyAndLimits(t *testing.T) {
 		t.Fatalf("replay returned %T id=%v, want %v", replay, replayed.Body.Id, jobID)
 	}
 
-	if _, err := handler.PostExportJob(ctx, request("idem-key-0001", privateapi.TXT)); err == nil ||
+	if _, err := handler.PostExportJob(stack.callerCtx(t, ctx), request("idem-key-0001", privateapi.TXT)); err == nil ||
 		problem.AsError(err).Code != problem.IdempotencyKeyReused {
 		t.Fatalf("key reuse error = %v", err)
 	}
-	if _, err := handler.PostExportJob(ctx, request("short", privateapi.CSV)); err == nil ||
+	if _, err := handler.PostExportJob(stack.callerCtx(t, ctx), request("short", privateapi.CSV)); err == nil ||
 		problemStatus(err) != 400 {
 		t.Fatalf("short key error = %v", err)
 	}
-	if _, err := handler.PostExportJob(ctx, request("idem-key-0002", privateapi.CSV)); err == nil ||
+	if _, err := handler.PostExportJob(stack.callerCtx(t, ctx), request("idem-key-0002", privateapi.CSV)); err == nil ||
 		problemStatus(err) != 409 || problem.AsError(err).Code != problem.FailedPrecondition {
 		t.Fatalf("in-flight error = %v", err)
 	}
@@ -378,7 +367,7 @@ func TestExportIdempotencyAndLimits(t *testing.T) {
 	if err := stack.module.Runner.Run(ctx, jobID.String()); err != nil {
 		t.Fatalf("worker: %v", err)
 	}
-	second, err := handler.PostExportJob(ctx, request("idem-key-0002", privateapi.CSV))
+	second, err := handler.PostExportJob(stack.callerCtx(t, ctx), request("idem-key-0002", privateapi.CSV))
 	if err != nil {
 		t.Fatalf("second create: %v", err)
 	}
@@ -397,8 +386,8 @@ func TestExportIdempotencyAndLimits(t *testing.T) {
 			t.Fatalf("seed rate-limit job: %v", err)
 		}
 	}
-	stack.session.set(heavy.ID)
-	limited, err := handler.PostExportJob(ctx, request("idem-key-0003", privateapi.CSV))
+	stack.caller.set(heavy.ID)
+	limited, err := handler.PostExportJob(stack.callerCtx(t, ctx), request("idem-key-0003", privateapi.CSV))
 	if err != nil {
 		t.Fatalf("rate-limited create: %v", err)
 	}
@@ -417,7 +406,7 @@ func TestExportCleanupRetentionAndPurge(t *testing.T) {
 	student := stackUser{ID: uuid.New(), StudentID: "2202500031", Name: "孙七", Username: "sunqi", Role: "STUDENT"}
 	stack.seedUser(t, student)
 	stack.seedSubmission(t, student.ID, "QOJ", "1001", "A+B", "AC", time.Date(2026, 12, 3, 8, 0, 0, 0, time.UTC))
-	stack.session.set(student.ID)
+	stack.caller.set(student.ID)
 	actor, err := stack.service.Identify(ctx, student.ID.String())
 	if err != nil {
 		t.Fatalf("identify: %v", err)
@@ -429,7 +418,7 @@ func TestExportCleanupRetentionAndPurge(t *testing.T) {
 	if err := stack.module.Runner.Run(ctx, view.ID.String()); err != nil {
 		t.Fatalf("worker: %v", err)
 	}
-	download, err := stack.service.Download(ctx, actor.ID, view.ID)
+	download, err := stack.service.Download(ctx, actor, view.ID)
 	if err != nil {
 		t.Fatalf("download: %v", err)
 	}
@@ -441,7 +430,7 @@ func TestExportCleanupRetentionAndPurge(t *testing.T) {
 	if err := stack.module.Cleanup.Run(ctx); err != nil {
 		t.Fatalf("cleanup run: %v", err)
 	}
-	if _, err := stack.service.Download(ctx, actor.ID, view.ID); err == nil || problemStatus(err) != 410 {
+	if _, err := stack.service.Download(ctx, actor, view.ID); err == nil || problemStatus(err) != 410 {
 		t.Fatalf("expired download error = %v, want 410", err)
 	}
 	if _, err := os.Stat(stack.artifactPath(t, download.Path)); !os.IsNotExist(err) {
@@ -472,7 +461,7 @@ func TestExportCleanupRetentionAndPurge(t *testing.T) {
 	if err := stack.module.Runner.Run(ctx, purged.ID.String()); err != nil {
 		t.Fatalf("worker for purge: %v", err)
 	}
-	purgedDownload, err := stack.service.Download(ctx, actor.ID, purged.ID)
+	purgedDownload, err := stack.service.Download(ctx, actor, purged.ID)
 	if err != nil {
 		t.Fatalf("download for purge: %v", err)
 	}
@@ -499,9 +488,18 @@ func TestExportCleanupRetentionAndPurge(t *testing.T) {
 
 // ── helpers ─────────────────────────────────────────────────────────────
 
+func visitFileResponse(t *testing.T, response privateapi.GetExportJobFileResponseObject) *httptest.ResponseRecorder {
+	t.Helper()
+	recorder := httptest.NewRecorder()
+	if err := response.VisitGetExportJobFileResponse(recorder); err != nil {
+		t.Fatalf("visit file response: %v", err)
+	}
+	return recorder
+}
+
 func newExportHandler(stack *exportStack) *exporterhttp.PrivateHandler {
 	store := httpapi.NewIdempotencyStore(stack.pool, clock.System{})
-	return exporterhttp.NewPrivateHandler(stack.session, stack.service, store, clock.System{}, testLogger())
+	return exporterhttp.NewPrivateHandler(stack.service, store, clock.System{}, testLogger())
 }
 
 func readArtifact(t *testing.T, stack *exportStack, rel string) []byte {
@@ -538,14 +536,3 @@ func problemStatus(err error) int {
 	}
 	return 0
 }
-
-func containsAction(actions []string, want string) bool {
-	for _, action := range actions {
-		if action == want {
-			return true
-		}
-	}
-	return false
-}
-
-func itoa64(value int64) string { return strconv.FormatInt(value, 10) }

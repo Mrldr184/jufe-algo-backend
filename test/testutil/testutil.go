@@ -1,9 +1,10 @@
-// Package testutil holds shared helpers for the repository's integration and e2e tests.
+// Package testutil holds shared helpers for tests: module discovery, binary
+// build/process execution with a bounded wait, an in-memory scs.Store, HTTP
+// response/assertion helpers, request-context builders, and reusable port
+// doubles.
 //
 // Scope (docs/测试怎么做.md): helpers live under test/ and are imported
 // only by *_test packages; no production package may import this package.
-// It contains no assertions of its own — only module discovery, binary build
-// and process execution with a bounded wait (no time.Sleep anywhere).
 package testutil
 
 import (
@@ -178,7 +179,7 @@ const TestDBPrefix = "algo_test_"
 // variable and skips (with a visible reason) when it is absent.
 const PostgresDSNEnv = "JUFE_TEST_POSTGRES_DSN"
 
-// LegacyPostgresDSNEnv is accepted for backward compatibility with the W0/W1 smoke
+// LegacyPostgresDSNEnv is accepted for backward compatibility with the smoke
 // scripts. It is not preferred; new call sites use PostgresDSNEnv.
 const LegacyPostgresDSNEnv = "DATABASE_URL_TEST"
 
@@ -254,7 +255,7 @@ func CleanEnv() []string {
 // DisableOJIStartupFetch turns off the OJI fetch-style periodic jobs (source freshness
 // scan and contest calendar) in the child process. Tests must not let serve hit the
 // network at startup: those jobs write rows into the throwaway database and race the
-// tests that seed and then assert exact row counts（t18：赛历「恰好 3 行」首跑红、重跑绿）。
+// tests that seed and then assert exact row counts.
 // Production keeps the default (on) — 部署后第一小时不能是空的。
 const DisableOJIStartupFetch = "OJI_STARTUP_FETCH=off"
 

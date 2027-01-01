@@ -2,7 +2,7 @@
 
 package repo_test
 
-// Real-PostgreSQL integration test for the W2-03 login path (task-31 §F).
+// Real-PostgreSQL integration test for the login path.
 //
 // It proves the Argon2id round trip end to end: internal/adm/seed writes a hash with
 // ADR-017 parameters, and the IAM login path verifies the very same password. A unit

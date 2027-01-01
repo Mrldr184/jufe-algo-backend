@@ -1,6 +1,6 @@
 package w7perf_test
 
-// Measurement primitives for the W7-03 baseline: nearest-rank percentiles, one
+// Measurement primitives for the baseline: nearest-rank percentiles, one
 // sequential sampler for the read/export paths, and the summary struct the report
 // renders. Thresholds are declared by the caller before any sample is taken.
 
@@ -29,7 +29,7 @@ type scenarioResult struct {
 	Failure  string            `json:"failure,omitempty"`
 }
 
-// percentile uses the nearest-rank method, the same definition as W3b-09 so the
+// percentile uses the nearest-rank method (same definition as the baseline) so the
 // P50/P95 columns are directly comparable. When N<100 the P99 rank is N (the
 // maximum); the report says so explicitly instead of pretending otherwise.
 func percentile(sorted []time.Duration, p float64) time.Duration {

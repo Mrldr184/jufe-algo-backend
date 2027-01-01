@@ -12,6 +12,7 @@ import (
 	"github.com/google/uuid"
 
 	"jufe-algo/internal/ojcatalog"
+	"jufe-algo/internal/platform/authz"
 	"jufe-algo/internal/platform/problem"
 )
 
@@ -231,4 +232,25 @@ func CheckRows(rows int64) error {
 // QueryFromOptions converts stored options into the read-side filter view.
 func QueryFromOptions(o Options) (from, to *time.Time, platforms []string, onlyAC bool) {
 	return o.From, o.To, o.Platforms, o.OnlyAC
+}
+
+// AuthorizeCreate applies the 《权限与可见性》 export rows:
+//   - USER target uses export.create_self (Self: only the caller; TEACHER denied);
+//   - CLASS/TEAM/TASK use export.create_class_team_task (ASSISTANT: own ELECTIVE
+//     class only, 《权限与可见性》「助教限本人选班班」).
+func AuthorizeCreate(principal authz.Principal, target TargetType, attrs authz.Attrs) error {
+	switch target {
+	case TargetUser:
+		return authz.Authorize(principal, authz.ExportCreateSelf, attrs)
+	case TargetClass, TargetTeam, TargetTask:
+		return authz.Authorize(principal, authz.ExportCreateClassTeam, attrs)
+	default:
+		return ErrTargetIDRequired()
+	}
+}
+
+// OwnedBy reports whether the requester owns the job (《权限与可见性》 export.download:
+// 发起人). A non-owner must be rendered as 404, never 403.
+func OwnedBy(requesterID, ownerID uuid.UUID) bool {
+	return requesterID != uuid.Nil && requesterID == ownerID
 }

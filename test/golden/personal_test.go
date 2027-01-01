@@ -1,6 +1,6 @@
 package golden_test
 
-// W3b-07 — personal metrics golden tests (《统计怎么算》: career/week/today/heatmap/platforms).
+// Personal metrics golden tests (《统计怎么算》: career/week/today/heatmap/platforms).
 //
 // All expected values are derived by hand in testdata/NOTES.md from the fixture in
 // fixture_test.go; the tests only move JSON over the real HTTP surface.

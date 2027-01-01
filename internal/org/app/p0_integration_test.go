@@ -1,6 +1,6 @@
 package app_test
 
-// ORG P0 集成测试：只靠真实 PostgreSQL 才能证明的迁移/事务/并发语义。
+// ORG 集成测试：只靠真实 PostgreSQL 才能证明的迁移/事务/并发语义。
 //
 // 位置说明：放在 internal/org/app 旁边（外部测试包 app_test），因为需要
 // internal/org/internal/domain.CodeOf 做错误码断言，而 test/** 受 Go internal 规则
@@ -26,15 +26,9 @@ import (
 
 const adminActorID = "0192f0c4-7a3b-7c4d-8e9f-000000000001"
 
-func adminActor() app.Actor {
-	return app.Actor{ID: adminActorID, Name: "管理员", Role: "ADMIN"}
+func adminActor() authz.Principal {
+	return authz.Principal{UserID: adminActorID, Name: "管理员", Role: authz.RoleAdmin}
 }
-
-// emptySession satisfies ORG's required session port for stack assemblies that
-// never call the private HTTP handlers (use-case tests pass their actor directly).
-type emptySession struct{}
-
-func (emptySession) UserID(context.Context) string { return "" }
 
 // rosterCSV builds an ADMIN roster file (UTF-8 BOM + header + data rows).
 func rosterCSV(lines ...string) []byte {
@@ -99,17 +93,6 @@ func errorCodeAny(err error) (string, bool) {
 	return "", false
 }
 
-// countRows runs a single scalar count against the stack database.
-func countRows(t *testing.T, st *testutil.OrgStack, query string, args ...any) int {
-	t.Helper()
-	conn := testutil.Connect(t, st.DSN)
-	var n int
-	if err := conn.QueryRow(context.Background(), query, args...).Scan(&n); err != nil {
-		t.Fatalf("count query %q: %v", query, err)
-	}
-	return n
-}
-
 // TestP0ImportSerializedAndIdempotent covers the import lock and the
 // repeated-file semantics: two imports never interleave, and the same file twice
 // changes nothing (unchanged count, no error, no second student row).
@@ -134,16 +117,16 @@ func TestP0ImportSerializedAndIdempotent(t *testing.T) {
 			t.Fatalf("concurrent import %d failed: %v", i, err)
 		}
 	}
-	if got := countRows(t, st, "SELECT count(*) FROM org.students WHERE student_id='2202506853'"); got != 1 {
+	if got := st.CountRows(t, "SELECT count(*) FROM org.students WHERE student_id='2202506853'"); got != 1 {
 		t.Fatalf("students = %d, want 1", got)
 	}
-	if got := countRows(t, st, "SELECT count(*) FROM org.roster_imports WHERE status='SUCCEEDED'"); got != 2 {
+	if got := st.CountRows(t, "SELECT count(*) FROM org.roster_imports WHERE status='SUCCEEDED'"); got != 2 {
 		t.Fatalf("succeeded import logs = %d, want 2", got)
 	}
-	if got := countRows(t, st, "SELECT coalesce(sum(unchanged_rows),0) FROM org.roster_imports WHERE status='SUCCEEDED'"); got != 1 {
+	if got := st.CountRows(t, "SELECT coalesce(sum(unchanged_rows),0) FROM org.roster_imports WHERE status='SUCCEEDED'"); got != 1 {
 		t.Fatalf("unchanged rows total = %d, want 1 (second import is a no-op)", got)
 	}
-	if got := countRows(t, st, "SELECT count(*) FROM org.classes WHERE name='SE-IMPORT'"); got != 1 {
+	if got := st.CountRows(t, "SELECT count(*) FROM org.classes WHERE name='SE-IMPORT'"); got != 1 {
 		t.Fatalf("class rows = %d, want 1", got)
 	}
 }
@@ -173,7 +156,6 @@ func TestP0ImportRollsBackOnMidwayFailure(t *testing.T) {
 		IAMReader:  failingIAMReader{inner: st.IAM.Reader, err: errors.New("iam reader exploded")},
 		UserReader: st.IAM.Reader,
 		Registrar:  st.IAM.Registration,
-		Sessions:   emptySession{},
 	})
 	_, err := broken.Roster.Import(context.Background(), adminActor(), app.ImportInput{
 		Kind: "ADMIN", FileName: "rollback.csv", Data: rosterCSV("2202506853,张三,信息,计科,SE-ROLLBACK"),
@@ -181,13 +163,13 @@ func TestP0ImportRollsBackOnMidwayFailure(t *testing.T) {
 	if err == nil {
 		t.Fatalf("import must fail when the IAM reader errors")
 	}
-	if got := countRows(t, st, "SELECT count(*) FROM org.classes WHERE name='SE-ROLLBACK'"); got != 0 {
+	if got := st.CountRows(t, "SELECT count(*) FROM org.classes WHERE name='SE-ROLLBACK'"); got != 0 {
 		t.Fatalf("class was created despite rollback (%d rows)", got)
 	}
-	if got := countRows(t, st, "SELECT count(*) FROM org.students WHERE student_id='2202506853'"); got != 0 {
+	if got := st.CountRows(t, "SELECT count(*) FROM org.students WHERE student_id='2202506853'"); got != 0 {
 		t.Fatalf("student was written despite rollback (%d rows)", got)
 	}
-	if got := countRows(t, st, "SELECT count(*) FROM org.roster_imports"); got != 0 {
+	if got := st.CountRows(t, "SELECT count(*) FROM org.roster_imports"); got != 0 {
 		t.Fatalf("import log was written despite rollback (%d rows)", got)
 	}
 }
@@ -201,10 +183,10 @@ func TestP0FailedValidationLeavesOnlyLog(t *testing.T) {
 		Data: rosterCSV("2202506853,张三,信息,计科,SE-DUP", "2202506853,张三,信息,计科,SE-DUP2"),
 	})
 	requireCode(t, err, "UNPROCESSABLE")
-	if got := countRows(t, st, "SELECT count(*) FROM org.students"); got != 0 {
+	if got := st.CountRows(t, "SELECT count(*) FROM org.students"); got != 0 {
 		t.Fatalf("students = %d, want 0", got)
 	}
-	if got := countRows(t, st, "SELECT count(*) FROM org.roster_imports WHERE status='FAILED' AND error_message LIKE '%dup.csv%第 3 行%'"); got != 1 {
+	if got := st.CountRows(t, "SELECT count(*) FROM org.roster_imports WHERE status='FAILED' AND error_message LIKE '%dup.csv%第 3 行%'"); got != 1 {
 		t.Fatalf("FAILED log with file+row = %d, want 1", got)
 	}
 }
@@ -235,7 +217,7 @@ func TestP0ArchivedClassRestoredWithSameID(t *testing.T) {
 	if !revived.IsActive() {
 		t.Fatalf("revived status = %s, want ACTIVE", revived.Status)
 	}
-	if got := countRows(t, st, "SELECT count(*) FROM org.classes WHERE lower(name)=lower('SE-REVIVE')"); got != 1 {
+	if got := st.CountRows(t, "SELECT count(*) FROM org.classes WHERE lower(name)=lower('SE-REVIVE')"); got != 1 {
 		t.Fatalf("class rows = %d, want 1 (no duplicate ACTIVE rows)", got)
 	}
 }
@@ -280,16 +262,16 @@ func TestP0ImportAdminElectiveUnion(t *testing.T) {
 		electiveLog.Import.UnchangedRows != 0 || electiveLog.Import.TotalRows != 200 {
 		t.Fatalf("elective log = %+v, want 100 inserted / 100 updated", electiveLog.Import)
 	}
-	if got := countRows(t, st, "SELECT count(*) FROM org.students"); got != 400 {
+	if got := st.CountRows(t, "SELECT count(*) FROM org.students"); got != 400 {
 		t.Fatalf("students = %d, want the union 400", got)
 	}
-	if got := countRows(t, st, `SELECT count(*) FROM org.students WHERE admin_class_id IS NOT NULL`); got != 300 {
+	if got := st.CountRows(t, `SELECT count(*) FROM org.students WHERE admin_class_id IS NOT NULL`); got != 300 {
 		t.Fatalf("students with an admin class = %d, want 300", got)
 	}
-	if got := countRows(t, st, `SELECT count(*) FROM org.students WHERE elective_class_id IS NOT NULL`); got != 200 {
+	if got := st.CountRows(t, `SELECT count(*) FROM org.students WHERE elective_class_id IS NOT NULL`); got != 200 {
 		t.Fatalf("students with an elective class = %d, want 200", got)
 	}
-	if got := countRows(t, st, `SELECT count(*) FROM org.students WHERE admin_class_id IS NULL AND elective_class_id IS NOT NULL`); got != 100 {
+	if got := st.CountRows(t, `SELECT count(*) FROM org.students WHERE admin_class_id IS NULL AND elective_class_id IS NOT NULL`); got != 100 {
 		t.Fatalf("elective-only students = %d, want 100", got)
 	}
 
@@ -306,7 +288,7 @@ func TestP0ImportAdminElectiveUnion(t *testing.T) {
 	if err != nil || again.Import.UnchangedRows != 200 {
 		t.Fatalf("repeat elective import = %+v (%v), want 200 unchanged", again.Import, err)
 	}
-	if got := countRows(t, st, "SELECT count(*) FROM org.students"); got != 400 {
+	if got := st.CountRows(t, "SELECT count(*) FROM org.students"); got != 400 {
 		t.Fatalf("students after repeat = %d, want 400", got)
 	}
 }
@@ -327,14 +309,13 @@ func TestP0AdminImportSyncsClaimedUserName(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("claim: %v", err)
 	}
-	conn := testutil.Connect(t, st.DSN)
 	var userID string
-	if err := conn.QueryRow(ctx, "SELECT id::text FROM iam.users WHERE username='name_sync_user'").Scan(&userID); err != nil {
+	if err := st.DB.Pool().QueryRow(ctx, "SELECT id::text FROM iam.users WHERE username='name_sync_user'").Scan(&userID); err != nil {
 		t.Fatalf("load user: %v", err)
 	}
 	// ADMIN 重导改名 → users.name 同步。
 	importRoster(t, st, rosterCSV("2202506853,张三丰,信息,计科,SE-NAME"), "name-b.csv")
-	if got := queryName(t, st, userID); got != "张三丰" {
+	if got := st.ScalarString(t, "SELECT name FROM iam.users WHERE id=$1", userID); got != "张三丰" {
 		t.Fatalf("name after ADMIN import = %q, want 张三丰", got)
 	}
 	// ELECTIVE 导入不改姓名。
@@ -344,7 +325,7 @@ func TestP0AdminImportSyncsClaimedUserName(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("elective import: %v", err)
 	}
-	if got := queryName(t, st, userID); got != "张三丰" {
+	if got := st.ScalarString(t, "SELECT name FROM iam.users WHERE id=$1", userID); got != "张三丰" {
 		t.Fatalf("name after ELECTIVE import = %q, want 张三丰", got)
 	}
 	// 软删后再次 ADMIN 导入：已删用户不参与同步，行内旧名保留。
@@ -352,60 +333,73 @@ func TestP0AdminImportSyncsClaimedUserName(t *testing.T) {
 		t.Fatalf("delete user: %v", err)
 	}
 	importRoster(t, st, rosterCSV("2202506853,王五,信息,计科,SE-NAME"), "name-c.csv")
-	if got := queryName(t, st, userID); got != "张三丰" {
+	if got := st.ScalarString(t, "SELECT name FROM iam.users WHERE id=$1", userID); got != "张三丰" {
 		t.Fatalf("soft-deleted user name = %q, want 张三丰 (同步跳过软删用户)", got)
 	}
 }
 
-// queryName reads iam.users.name for one id (including soft-deleted rows).
-func queryName(t *testing.T, st *testutil.OrgStack, userID string) string {
-	t.Helper()
-	conn := testutil.Connect(t, st.DSN)
-	var name string
-	if err := conn.QueryRow(context.Background(), "SELECT name FROM iam.users WHERE id=$1", userID).Scan(&name); err != nil {
-		t.Fatalf("query user name: %v", err)
+// TestClaimConcurrentOnlyOneWins covers concurrent claim serialization.
+func TestClaimConcurrentOnlyOneWins(t *testing.T) {
+	cases := []struct {
+		name           string
+		studentID      string
+		studentName    string
+		className      string
+		username       string
+		sharedUsername bool
+	}{
+		{"p0 roster same username", "2202506853", "张三", "SE-CLAIM", "claim_user", true},
+		{"qa roster distinct usernames", "2202600001", "甲", "QA-CLAIM", "qa_race", false},
 	}
-	return name
-}
+	for _, tc := range cases {
+		tc := tc
+		t.Run(tc.name, func(t *testing.T) {
+			st := testutil.NewOrgStack(t)
+			ctx := context.Background()
+			importRoster(t, st, rosterCSV(tc.studentID+","+tc.studentName+",信息,计科,"+tc.className), tc.name+".csv")
 
-// TestP0ClaimConcurrentOnlyOneWins covers concurrent claim serialization.
-func TestP0ClaimConcurrentOnlyOneWins(t *testing.T) {
-	st := testutil.NewOrgStack(t)
-	ctx := context.Background()
+			claim := app.ClaimInput{
+				StudentID: tc.studentID, Name: tc.studentName,
+				Password: "claim-password-2026",
+			}
+			var wg sync.WaitGroup
+			errs := make([]error, 2)
+			for i := 0; i < 2; i++ {
+				wg.Add(1)
+				go func(idx int) {
+					defer wg.Done()
+					input := claim
+					if tc.sharedUsername {
+						input.Username = tc.username
+					} else {
+						input.Username = fmt.Sprintf("%s_%d", tc.username, idx)
+					}
+					_, errs[idx] = st.Org.Claims.Claim(ctx, input)
+				}(i)
+			}
+			wg.Wait()
 
-	importRoster(t, st, rosterCSV("2202506853,张三,信息,计科,SE-CLAIM"), "claim.csv")
-
-	claim := app.ClaimInput{StudentID: "2202506853", Name: "张三", Username: "claim_user", Password: "claim-password-2026"}
-	var wg sync.WaitGroup
-	errs := make([]error, 2)
-	for i := 0; i < 2; i++ {
-		wg.Add(1)
-		go func(idx int) {
-			defer wg.Done()
-			_, errs[idx] = st.Org.Claims.Claim(ctx, claim)
-		}(i)
-	}
-	wg.Wait()
-
-	success := 0
-	for _, err := range errs {
-		if err == nil {
-			success++
-			continue
-		}
-		code, ok := errorCodeAny(err)
-		if !ok || code != "ALREADY_EXISTS" {
-			t.Fatalf("loser of a concurrent claim must get 409 ALREADY_EXISTS (code=%q ok=%v): %v", code, ok, err)
-		}
-	}
-	if success != 1 {
-		t.Fatalf("successful claims = %d, want exactly 1", success)
-	}
-	if got := countRows(t, st, "SELECT count(*) FROM iam.users WHERE student_id='2202506853'"); got != 1 {
-		t.Fatalf("user rows = %d, want 1", got)
-	}
-	if got := countRows(t, st, "SELECT count(*) FROM org.memberships m JOIN iam.users u ON u.id=m.user_id WHERE u.student_id='2202506853'"); got != 1 {
-		t.Fatalf("membership rows = %d, want 1", got)
+			success := 0
+			for _, err := range errs {
+				if err == nil {
+					success++
+					continue
+				}
+				code, ok := errorCodeAny(err)
+				if !ok || code != "ALREADY_EXISTS" {
+					t.Fatalf("loser of a concurrent claim must get 409 ALREADY_EXISTS (code=%q ok=%v): %v", code, ok, err)
+				}
+			}
+			if success != 1 {
+				t.Fatalf("successful claims = %d, want exactly 1", success)
+			}
+			if got := st.CountRows(t, "SELECT count(*) FROM iam.users WHERE student_id=$1", tc.studentID); got != 1 {
+				t.Fatalf("user rows = %d, want 1", got)
+			}
+			if got := st.CountRows(t, "SELECT count(*) FROM org.memberships m JOIN iam.users u ON u.id=m.user_id WHERE u.student_id=$1", tc.studentID); got != 1 {
+				t.Fatalf("membership rows = %d, want 1", got)
+			}
+		})
 	}
 }
 
@@ -496,10 +490,10 @@ func TestP0MergeMovesUnclaimedStudents(t *testing.T) {
 	if _, err := st.Org.Classes.Merge(ctx, adminActor(), app.MergeInput{SourceID: sourceID, TargetID: target.ID}); err != nil {
 		t.Fatalf("merge: %v", err)
 	}
-	if got := countRows(t, st, "SELECT count(*) FROM org.students WHERE admin_class_id=$1", sourceID); got != 0 {
+	if got := st.CountRows(t, "SELECT count(*) FROM org.students WHERE admin_class_id=$1", sourceID); got != 0 {
 		t.Fatalf("source students = %d, want 0", got)
 	}
-	if got := countRows(t, st, "SELECT count(*) FROM org.students WHERE admin_class_id=$1", target.ID); got != 2 {
+	if got := st.CountRows(t, "SELECT count(*) FROM org.students WHERE admin_class_id=$1", target.ID); got != 2 {
 		t.Fatalf("target students = %d, want 2", got)
 	}
 	// 未认领学生合并后可认领到目标班。

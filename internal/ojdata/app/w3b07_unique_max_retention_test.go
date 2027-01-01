@@ -1,6 +1,6 @@
 package app_test
 
-// 规则变严不得追溯撤销已解锁成就（P1-1 的唯一最大口径）。
+// 规则变严不得追溯撤销已解锁成就（唯一最大口径）。
 //
 // 历史行是旧规则（并列也算第一）写下的；新规则对同一场景重新评估时两条规则都不再命中，
 // Sync 不写任何行，store 也没有反向删除 / 降级路径：
@@ -17,21 +17,13 @@ import (
 	"jufe-algo/internal/ojdata/internal/achievement"
 	"jufe-algo/internal/ojdata/internal/domain"
 	"jufe-algo/internal/ojdata/internal/repo"
-	"jufe-algo/internal/platform/db"
 	"jufe-algo/test/testutil"
 )
 
 func TestW3b07StricterRuleKeepsHistoricalUnlock(t *testing.T) {
 	testutil.RequirePostgres(t, "achievement retention when the unique-max rule gets stricter")
-	dsn := testutil.NewTestDatabase(t)
-	testutil.ApplyMigrations(t, dsn)
-	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
-	defer cancel()
-	pool, err := db.Open(ctx, dsn)
-	if err != nil {
-		t.Fatalf("open pool: %v", err)
-	}
-	t.Cleanup(pool.Close)
+	pool := testutil.NewTestPool(t)
+	ctx := context.Background()
 
 	const (
 		userID  = "0192f0c4-7a3b-7c4d-8e9f-00000000c001"

@@ -13,7 +13,7 @@ import (
 
 	publicapi "jufe-algo/api/gen/go/public"
 	"jufe-algo/internal/iam/app"
-	"jufe-algo/internal/platform/problem"
+	"jufe-algo/internal/platform/httpkit"
 )
 
 // SessionHandler implements the session operations of the public contract.
@@ -31,13 +31,15 @@ func (h *SessionHandler) UserID(ctx context.Context) string { return h.service.U
 
 // PostAuthSession verifies credentials and starts the session (《用户与登录》 #1).
 func (h *SessionHandler) PostAuthSession(ctx context.Context, request publicapi.PostAuthSessionRequestObject) (publicapi.PostAuthSessionResponseObject, error) {
-	if request.Body == nil {
-		return nil, problem.ErrInvalid("请求体缺失。")
+	if err := httpkit.RequireBody(request.Body); err != nil {
+		return nil, err
 	}
 	// remember is optional and defaults to false: a browser-session cookie with the
 	// 30 minute idle window, exactly ADR-001 (ADR-030 adds the opt-in variant).
 	remember := request.Body.Remember != nil && *request.Body.Remember
-	result, err := h.service.Login(ctx, request.Body.Username, request.Body.Password, remember)
+	result, err := h.service.Login(ctx, app.Credentials{
+		Username: request.Body.Username, Password: request.Body.Password,
+	}, remember)
 	if err != nil {
 		return nil, err
 	}

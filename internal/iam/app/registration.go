@@ -13,7 +13,9 @@ import (
 
 	"jufe-algo/internal/platform/audit"
 	"jufe-algo/internal/platform/clock"
+	"jufe-algo/internal/platform/ids"
 	"jufe-algo/internal/platform/problem"
+	"jufe-algo/internal/platform/tx"
 
 	"jufe-algo/internal/iam/internal/domain"
 	"jufe-algo/internal/studentid"
@@ -49,18 +51,18 @@ type Registrar interface {
 type RegistrationService struct {
 	users   UserLookup
 	writer  UserWriter
-	tx      TxRunner
-	ids     IDGenerator
+	tx      tx.Runner
+	ids     ids.Source
 	hasher  PasswordHasher
 	invites ConfigReader
-	clock   Clock
+	clock   clock.Clock
 	audit   audit.Writer
 	logger  *slog.Logger
 }
 
 // NewRegistrationService builds the registration use case.
-func NewRegistrationService(users UserLookup, writer UserWriter, tx TxRunner, ids IDGenerator,
-	hasher PasswordHasher, invites ConfigReader, clk Clock, auditWriter audit.Writer, logger *slog.Logger) *RegistrationService {
+func NewRegistrationService(users UserLookup, writer UserWriter, tx tx.Runner, ids ids.Source,
+	hasher PasswordHasher, invites ConfigReader, clk clock.Clock, auditWriter audit.Writer, logger *slog.Logger) *RegistrationService {
 	if logger == nil {
 		logger = slog.Default()
 	}
@@ -110,7 +112,7 @@ func (s *RegistrationService) CreateStudent(ctx context.Context, input StudentRe
 	// No IAM audit row here: ORG owns the claim use case and writes the single
 	// auth.claim-register row after its outer transaction commits. Writing
 	// iam.student.register inside that tx would both double-count the claim
-	// (06 W5-07 P0-10) and violate ADR-009 (audit must not join the business tx).
+	// and violate ADR-009 (audit must not join the business tx).
 	// The claimant chose the password, so it is user-set from the first login on.
 	changedAt := s.clock.Now()
 	return s.create(ctx, NewUser{

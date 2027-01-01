@@ -1,6 +1,6 @@
 package api_test
 
-// G-02 追加：ADMIN 系统健康读口 GET /api/admin/system/health（L3，真二进制 + 真 PG）。
+// ADMIN 系统健康读口 GET /api/admin/system/health（L3，真二进制 + 真 PG）。
 //
 // 背景：后台「运维与系统」页原先直连 /healthz，而生产 Nginx 对非本机一律 404，
 // 远端管理员永远拿不到状态。本用例锁三件事：

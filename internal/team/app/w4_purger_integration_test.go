@@ -2,7 +2,7 @@
 
 package app_test
 
-// W4 独立测试（C1）· TEAM 账号删除 Purger（《用户与登录》；《数据长什么样》）。
+// TEAM 账号删除 Purger（《用户与登录》；《数据长什么样》）。
 //
 // 队长删号 -> 团队解散 + 成员清空 + 该队 pending 取消；普通成员删号 -> 仅退出；
 // 重复调用幂等；不触碰别队。全部真 PG + 真仓储（Purger 自己开事务）。
@@ -71,7 +71,6 @@ func newW4PurgeFixture(t *testing.T) *w4PurgeFixture {
 	return fixture
 }
 
-// TestW4PurgerLeaderDisbandsTeam covers T-D01.
 func TestW4PurgerLeaderDisbandsTeam(t *testing.T) {
 	fixture := newW4PurgeFixture(t)
 	stack := fixture.stack
@@ -95,7 +94,6 @@ func TestW4PurgerLeaderDisbandsTeam(t *testing.T) {
 	}
 }
 
-// TestW4PurgerMemberOnlyLeaves covers T-D02.
 func TestW4PurgerMemberOnlyLeaves(t *testing.T) {
 	fixture := newW4PurgeFixture(t)
 	stack := fixture.stack
@@ -123,7 +121,6 @@ func TestW4PurgerMemberOnlyLeaves(t *testing.T) {
 	}
 }
 
-// TestW4PurgerIdempotent covers T-D03.
 func TestW4PurgerIdempotent(t *testing.T) {
 	fixture := newW4PurgeFixture(t)
 	stack := fixture.stack
@@ -156,7 +153,6 @@ func TestW4PurgerIdempotent(t *testing.T) {
 	}
 }
 
-// TestW4PurgerDoesNotTouchOtherTeams covers T-D04.
 func TestW4PurgerDoesNotTouchOtherTeams(t *testing.T) {
 	fixture := newW4PurgeFixture(t)
 	stack := fixture.stack

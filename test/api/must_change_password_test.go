@@ -1,6 +1,6 @@
 package api_test
 
-// 负责人指定的两条「必须覆盖」的既有事实（端到端，真实二进制 + 真实 PG）：
+// 两条必须覆盖的既有事实（端到端，真实二进制 + 真实 PG）：
 //
 //  1. 强制改密网关：seed ADMIN 登录 → must_change_password=true；此时 GET /api/users
 //     → 403 + application/problem+json + code=FAILED_PRECONDITION（该码默认映射 409，
@@ -11,11 +11,9 @@ package api_test
 // 需要真实 PostgreSQL（L3）：未设 JUFE_TEST_POSTGRES_DSN 时整体 skip（PR 档无 DB）。
 
 import (
-	"bytes"
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
 	"net/http"
 	"net/http/cookiejar"
 	"os/exec"
@@ -78,7 +76,7 @@ func startServerWithAppEnv(t *testing.T, appEnv string) (*stack, string) {
 //
 // testutil.FreeAddrs 只保证「close 那一刻」端口可用：从 close 到子进程 bind 之间，端口可能被
 // 本进程另一次 Listen 或别的进程拿走，子进程会以 bind: address already in use 退出，表现为
-// healthz 一直等不到（12-13 main 上 TestW7PluginAuthorizationIsolationG15 就是这样红的）。
+// healthz 一直等不到。
 // 这是端口分配的偶然冲突、不是被测行为，所以换一组端口重试；连续 3 次都起不来才判红。
 func bootServe(t *testing.T, bin, root, dsn, appEnv string) *stack {
 	t.Helper()
@@ -163,34 +161,7 @@ var serveAddrs = func(t *testing.T) (httpAddr, metricsAddr string) {
 // do performs a JSON request; csrf is attached as X-CSRF-Token when non-empty.
 func (s *stack) do(t *testing.T, method, path string, body any, csrf string) (*http.Response, []byte) {
 	t.Helper()
-	var reader io.Reader
-	if body != nil {
-		raw, err := json.Marshal(body)
-		if err != nil {
-			t.Fatalf("marshal body: %v", err)
-		}
-		reader = bytes.NewReader(raw)
-	}
-	req, err := http.NewRequest(method, s.baseURL+path, reader)
-	if err != nil {
-		t.Fatalf("build request %s %s: %v", method, path, err)
-	}
-	if body != nil {
-		req.Header.Set("Content-Type", "application/json")
-	}
-	if csrf != "" {
-		req.Header.Set("X-CSRF-Token", csrf)
-	}
-	resp, err := s.client.Do(req)
-	if err != nil {
-		t.Fatalf("%s %s: %v", method, path, err)
-	}
-	defer resp.Body.Close()
-	payload, err := io.ReadAll(resp.Body)
-	if err != nil {
-		t.Fatalf("read body %s %s: %v", method, path, err)
-	}
-	return resp, payload
+	return s.doWithHeaders(t, method, path, body, csrf, nil)
 }
 
 // login authenticates and returns the CSRF token from the session body.
@@ -226,7 +197,7 @@ func (s *stack) resetCookies(t *testing.T) {
 	s.client.Jar = jar
 }
 
-// TestMustChangePasswordGateIsEnforced covers 事实①（负责人已实测，此处固化）。
+// TestMustChangePasswordGateIsEnforced covers 事实①（已实测，此处固化）。
 func TestMustChangePasswordGateIsEnforced(t *testing.T) {
 	testutil.RequirePostgres(t, "must_change_password 端到端网关")
 	st, dsn := startServer(t)
@@ -236,59 +207,27 @@ func TestMustChangePasswordGateIsEnforced(t *testing.T) {
 		t.Fatalf("seed ADMIN must report must_change_password=true (08:377)")
 	}
 
-	// 改密前：私有读接口必须被网关拦住。
-	resp, payload := st.do(t, http.MethodGet, "/api/users", nil, csrf)
-	if resp.StatusCode != http.StatusForbidden {
-		t.Fatalf("GET /api/users before password change = %d, want 403 FAILED_PRECONDITION; body=%s",
-			resp.StatusCode, payload)
-	}
-	if ct := resp.Header.Get("Content-Type"); ct != "application/problem+json" {
-		t.Fatalf("Content-Type = %q, want application/problem+json (《接口怎么走》 #2)", ct)
-	}
-	var problemBody struct {
-		Code   string `json:"code"`
-		Status int    `json:"status"`
-	}
-	if err := json.Unmarshal(payload, &problemBody); err != nil {
-		t.Fatalf("decode problem: %v (body=%s)", err, payload)
-	}
-	if problemBody.Code != "FAILED_PRECONDITION" {
-		t.Fatalf("code = %q, want FAILED_PRECONDITION (409 默认映射，此处显式覆盖为 403)", problemBody.Code)
-	}
-	if problemBody.Status != http.StatusForbidden {
-		t.Fatalf("problem.status = %d, want 403 (显式覆盖，不是默认的 409)", problemBody.Status)
-	}
+	// 改密前：私有读接口必须被网关拦住（403 + problem + FAILED_PRECONDITION）。
+	st.call(t, http.MethodGet, "/api/users", nil, csrf, http.StatusForbidden, "FAILED_PRECONDITION")
 
-	// 改密：204。
-	resp, payload = st.do(t, http.MethodPatch, "/api/auth/password", map[string]string{
+	// 改密：204 且空响应体。
+	_, payload := st.call(t, http.MethodPatch, "/api/auth/password", map[string]string{
 		"current_password": adminPassword,
 		"new_password":     newPassword,
-	}, csrf)
-	if resp.StatusCode != http.StatusNoContent {
-		t.Fatalf("PATCH /api/auth/password = %d, want 204; body=%s", resp.StatusCode, payload)
-	}
+	}, csrf, http.StatusNoContent, "")
 	if len(payload) != 0 {
 		t.Fatalf("204 must have an empty body, got %q", payload)
 	}
 
-	// 改密后**不换会话**（本次会话保留，public.yaml#patchAuthPassword）：网关应立刻放行。
-	resp, payload = st.do(t, http.MethodGet, "/api/auth/session", nil, csrf)
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("session after password change = %d, want 200 (本次会话保留); body=%s", resp.StatusCode, payload)
-	}
+	// 改密后**不换会话**（本次会话保留）：网关应立刻放行。
+	_, payload = st.call(t, http.MethodGet, "/api/auth/session", nil, csrf, http.StatusOK, "")
 	var afterSession struct {
 		MustChangePasswd bool `json:"must_change_password"`
 	}
-	if err := json.Unmarshal(payload, &afterSession); err != nil {
-		t.Fatalf("decode session after change: %v (%s)", err, payload)
+	if err := json.Unmarshal(payload, &afterSession); err != nil || afterSession.MustChangePasswd {
+		t.Fatalf("must_change_password still true after changing it (decode err=%v)", err)
 	}
-	if afterSession.MustChangePasswd {
-		t.Fatalf("must_change_password still true after changing it")
-	}
-	resp, payload = st.do(t, http.MethodGet, "/api/users", nil, csrf)
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("GET /api/users after password change = %d, want 200; body=%s", resp.StatusCode, payload)
-	}
+	st.call(t, http.MethodGet, "/api/users", nil, csrf, http.StatusOK, "")
 
 	// 数据库侧确认 password_changed_at 已写入（must_change 判定口径 08:377）。
 	conn := testutil.Connect(t, dsn)
@@ -303,18 +242,12 @@ func TestMustChangePasswordGateIsEnforced(t *testing.T) {
 
 	// 新密码可登录、旧密码不可（改密语义）。
 	st.resetCookies(t)
-	resp, payload = st.do(t, http.MethodPost, "/api/auth/session", map[string]string{
+	st.call(t, http.MethodPost, "/api/auth/session", map[string]string{
 		"username": adminUsername, "password": adminPassword,
-	}, "")
-	if resp.StatusCode != http.StatusUnauthorized {
-		t.Fatalf("old password login = %d, want 401", resp.StatusCode)
-	}
-	resp, _ = st.do(t, http.MethodPost, "/api/auth/session", map[string]string{
+	}, "", http.StatusUnauthorized, "")
+	st.call(t, http.MethodPost, "/api/auth/session", map[string]string{
 		"username": adminUsername, "password": newPassword,
-	}, "")
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("new password login = %d, want 200", resp.StatusCode)
-	}
+	}, "", http.StatusOK, "")
 }
 
 // TestClassMembersHideStudentIDAndEmail covers 事实②（《权限与可见性》 可见性：成员列表无学号、无邮箱字段）。
@@ -346,10 +279,7 @@ func TestClassMembersHideStudentIDAndEmail(t *testing.T) {
 		t.Fatalf("insert membership: %v", err)
 	}
 
-	resp, payload := st.do(t, http.MethodGet, "/api/classes/"+classID+"/members", nil, csrf)
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("GET members = %d, want 200; body=%s", resp.StatusCode, payload)
-	}
+	_, payload := st.call(t, http.MethodGet, "/api/classes/"+classID+"/members", nil, csrf, http.StatusOK, "")
 	var page struct {
 		Items []map[string]any `json:"items"`
 	}
@@ -368,8 +298,7 @@ func TestClassMembersHideStudentIDAndEmail(t *testing.T) {
 			t.Errorf("member.%s missing/empty: %v", key, member[key])
 		}
 	}
-	// avatar_url 在 User schema 里不是 required（private.yaml#User 只要求 id/username/name/role/status），
-	// 因此「不出现」是合法形态；只断言：若出现则必须是字符串（不允许 null 混型）。
+	// avatar_url 在 User schema 里不是 required，因此只断言：若出现则必须是字符串。
 	if value, ok := member["avatar_url"]; ok {
 		if _, isString := value.(string); !isString {
 			t.Errorf("member.avatar_url present but not a string: %v", value)
@@ -384,33 +313,9 @@ func TestClassMembersHideStudentIDAndEmail(t *testing.T) {
 	}
 }
 
-var _ = fmt.Sprintf
-
-// requireMustChangeBlocked asserts the gate rejected the request with 403 + FAILED_PRECONDITION
-// (both the HTTP status and the problem code — a wrong code would mean a different layer fired).
-func requireMustChangeBlocked(t *testing.T, resp *http.Response, payload []byte, what string) {
-	t.Helper()
-	if resp.StatusCode != http.StatusForbidden {
-		t.Fatalf("%s = %d, want 403 (must_change_password 网关); body=%s", what, resp.StatusCode, payload)
-	}
-	if ct := resp.Header.Get("Content-Type"); ct != "application/problem+json" {
-		t.Fatalf("%s Content-Type = %q, want application/problem+json", what, ct)
-	}
-	var problemBody struct {
-		Code   string `json:"code"`
-		Status int    `json:"status"`
-	}
-	if err := json.Unmarshal(payload, &problemBody); err != nil {
-		t.Fatalf("%s: decode problem: %v (body=%s)", what, err, payload)
-	}
-	if problemBody.Code != "FAILED_PRECONDITION" || problemBody.Status != http.StatusForbidden {
-		t.Fatalf("%s: code/status = %q/%d, want FAILED_PRECONDITION/403", what, problemBody.Code, problemBody.Status)
-	}
-}
-
-// TestMustChangePasswordWhitelistIsMethodAndPathExact 是变异 M1a 的回归锁：
-// 把白名单从「精确 method+path」放宽成前缀 /api/auth/ 后必须能被抓出来，因此
-// 「同路径、不同方法」与「白名单内三条」都要分别断言。
+// TestMustChangePasswordWhitelistIsMethodAndPathExact 是白名单精确性的回归锁：
+// 「同路径、不同方法」与「白名单内三条」分别断言；网关只包私有 handler，/api/auth/*
+// 请求不经过它，因此这里保留白名单内三条的放行对照。
 func TestMustChangePasswordWhitelistIsMethodAndPathExact(t *testing.T) {
 	testutil.RequirePostgres(t, "强制改密白名单精确性")
 	st, _ := startServer(t)
@@ -420,30 +325,12 @@ func TestMustChangePasswordWhitelistIsMethodAndPathExact(t *testing.T) {
 		t.Fatalf("seed ADMIN must start with must_change_password=true")
 	}
 
-	// 说明（实测结论）：网关只包「私有 handler」，所以 /api/auth/* 的请求根本不经过它
-	// （POST /api/auth/password 得到的是路由层 405，不是网关 403）。因此「白名单精确性」
-	// 在 HTTP 层无法被判别 —— 见 cmd/server/must_change_password_test.go 的中间件级用例，
-	// 那里用 prefix 变异可以真的被抓出来。这里只保留白名单内三条的放行对照。
-	var resp *http.Response
-	var payload []byte
-
 	// 白名单内三条 → 必须放行（改密前）。GET/DELETE 是安全方法，不需要 CSRF。
-	resp, payload = st.do(t, http.MethodGet, "/api/auth/session", nil, csrf)
-	if resp.StatusCode != http.StatusOK {
-		t.Fatalf("GET /api/auth/session = %d, want 200 (白名单放行); body=%s", resp.StatusCode, payload)
-	}
-	resp, payload = st.do(t, http.MethodPatch, "/api/auth/password", map[string]string{
+	st.call(t, http.MethodGet, "/api/auth/session", nil, csrf, http.StatusOK, "")
+	st.call(t, http.MethodPatch, "/api/auth/password", map[string]string{
 		"current_password": adminPassword, "new_password": newPassword,
-	}, csrf)
-	if resp.StatusCode != http.StatusNoContent {
-		t.Fatalf("PATCH /api/auth/password = %d, want 204 (白名单放行); body=%s", resp.StatusCode, payload)
-	}
+	}, csrf, http.StatusNoContent, "")
 	// 改密后同一会话仍然可用（本次会话保留）；继续用它验证白名单语义。
-	if status, payload := currentSessionStatus(t, st); status != http.StatusOK {
-		t.Fatalf("session after password change = %d, want 200; body=%s", status, payload)
-	}
-	resp, payload = st.do(t, http.MethodDelete, "/api/auth/session", nil, csrf)
-	if resp.StatusCode != http.StatusNoContent {
-		t.Fatalf("DELETE /api/auth/session = %d, want 204 (白名单放行); body=%s", resp.StatusCode, payload)
-	}
+	st.call(t, http.MethodGet, "/api/auth/session", nil, csrf, http.StatusOK, "")
+	st.call(t, http.MethodDelete, "/api/auth/session", nil, csrf, http.StatusNoContent, "")
 }

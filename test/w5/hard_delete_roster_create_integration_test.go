@@ -1,6 +1,6 @@
 package w5_test
 
-// 独立验证（t6）· 文化硬删除与名单单条新增的集成用例（真 PostgreSQL + 真 HTTP 契约面）。
+// 文化硬删除与名单单条新增的集成用例（真 PostgreSQL + 真 HTTP 契约面）。
 //
 // 门控与隔离：newW5Stack -> testutil.NewTestDatabase，未设置 JUFE_TEST_POSTGRES_DSN
 // 时整包 skip（**skip 不等于通过**；PR 级 CI 必须带 DSN 跑一遍）。

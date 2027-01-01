@@ -1,10 +1,10 @@
 package golden_test
 
-// W3b-07 — contests/matrix/calendar golden tests (《数据从哪里来》).
+// Contests/matrix/calendar golden tests (《数据从哪里来》).
 //
 // The site matrix is deliberately asserted with official_rank_available=false:
 // this golden stack wires empty external sources (main_test.go), so the matrix is
-// site-only and deterministic. Official ranks (W3c-11) are covered by OJI's
+// site-only and deterministic. Official ranks are covered by OJI's
 // unit/integration tests with fake sources instead.
 
 import (

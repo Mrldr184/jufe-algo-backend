@@ -1,6 +1,6 @@
 package golden_test
 
-// Fixed seed for W3b-07. Every row below is hand-specified so the expected JSON in
+// Fixed seed. Every row below is hand-specified so the expected JSON in
 // testdata/ can be derived from the same numbers; see testdata/NOTES.md.
 //
 // The seed writes FACTS ONLY (《统计怎么算》, ADR-029): ojdata.submissions rows for the five

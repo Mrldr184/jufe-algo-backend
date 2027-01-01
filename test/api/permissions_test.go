@@ -1,6 +1,6 @@
 package api_test
 
-// A 组补强 + H 组权限矩阵（task-37 第三批）。
+// 权限与限流边界用例。
 //
 // 覆盖：
 //   A-01 登录失败统一 401（不区分"用户不存在/密码错"，08:105）
@@ -14,6 +14,7 @@ import (
 	"context"
 	"encoding/json"
 	"net/http"
+	"strings"
 	"testing"
 
 	iamapp "jufe-algo/internal/iam/app"
@@ -41,9 +42,9 @@ func (s *stack) loginStatus(t *testing.T, username, password string) (int, []byt
 	return resp.StatusCode, payload
 }
 
-// TestA01LoginFailuresAreUniform401 covers 08:105: unknown user and wrong password
+// TestLoginFailuresAreUniform401 covers 08:105: unknown user and wrong password
 // must be indistinguishable（同一 401 + 同一 code，不泄露账号是否存在）。
-func TestA01LoginFailuresAreUniform401(t *testing.T) {
+func TestLoginFailuresAreUniform401(t *testing.T) {
 	testutil.RequirePostgres(t, "登录失败一致性")
 	st, _ := startServer(t)
 
@@ -82,36 +83,11 @@ func TestA01LoginFailuresAreUniform401(t *testing.T) {
 }
 
 func containsFold(haystack, needle string) bool {
-	return len(needle) > 0 && len(haystack) >= len(needle) && stringsContainsFold(haystack, needle)
+	return len(needle) > 0 && strings.Contains(strings.ToLower(haystack), strings.ToLower(needle))
 }
 
-func stringsContainsFold(haystack, needle string) bool {
-	h := []rune(haystack)
-	n := []rune(needle)
-	for i := 0; i+len(n) <= len(h); i++ {
-		match := true
-		for j := range n {
-			if lowerRune(h[i+j]) != lowerRune(n[j]) {
-				match = false
-				break
-			}
-		}
-		if match {
-			return true
-		}
-	}
-	return false
-}
-
-func lowerRune(r rune) rune {
-	if r >= 'A' && r <= 'Z' {
-		return r + ('a' - 'A')
-	}
-	return r
-}
-
-// TestH01PermissionMatrix covers 08 `0.1 最小矩阵：匿名 401、非 staff 403、staff 200。
-func TestH01PermissionMatrix(t *testing.T) {
+// TestBasicPermissionMatrix covers 08 `0.1 最小矩阵：匿名 401、非 staff 403、staff 200。
+func TestBasicPermissionMatrix(t *testing.T) {
 	testutil.RequirePostgres(t, "权限矩阵")
 	st, dsn := startServer(t)
 

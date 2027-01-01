@@ -1,6 +1,6 @@
 package session_test
 
-// 独立验证（t14）· 登录态持久化（ADR-001 + ADR-030 契约口径）。
+// 登录态持久化（ADR-001 + ADR-030 契约口径）。
 //
 // 期望来源（只读契约，不 import 实现细节）：
 //   - api/openapi/components/security.yaml：普通会话 Cookie 无 Max-Age、空闲 30min 滑动 /
@@ -21,12 +21,12 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"sync"
 	"testing"
 	"time"
 
 	"jufe-algo/internal/platform/clock"
 	"jufe-algo/internal/platform/session"
+	"jufe-algo/test/testutil"
 )
 
 // 契约常量（security.yaml / public.yaml），刻意不引用 session 包的导出版本：
@@ -38,61 +38,17 @@ const (
 	policyRememberLifetime = 30 * 24 * time.Hour
 )
 
-// policyRow is one stored session row.
-type policyRow struct {
-	data   []byte
-	expiry time.Time
-}
-
-// policyStore is an scs.Store keyed by session.TokenHash; it expires rows against
-// the injected "now" function, mirroring platform.sessions' "expiry > now()" read.
-type policyStore struct {
-	mu   sync.Mutex
-	now  func() time.Time
-	rows map[string]policyRow
-}
-
-func newPolicyStore(now func() time.Time) *policyStore {
-	return &policyStore{now: now, rows: make(map[string]policyRow)}
-}
-
-func (s *policyStore) Delete(token string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	delete(s.rows, session.TokenHash(token))
-	return nil
-}
-
-func (s *policyStore) Find(token string) ([]byte, bool, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	row, ok := s.rows[session.TokenHash(token)]
-	if !ok || !row.expiry.After(s.now()) {
-		return nil, false, nil
-	}
-	return append([]byte(nil), row.data...), true, nil
-}
-
-func (s *policyStore) Commit(token string, data []byte, expiry time.Time) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	s.rows[session.TokenHash(token)] = policyRow{data: append([]byte(nil), data...), expiry: expiry}
-	return nil
-}
-
-// has reports whether the row still exists (any expiry).
-func (s *policyStore) has(token string) bool {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	_, ok := s.rows[session.TokenHash(token)]
-	return ok
+// newPolicyStore returns a hash-keyed store that expires rows against now,
+// mirroring platform.sessions' "expiry > now()" read.
+func newPolicyStore(now func() time.Time) *testutil.MemStore {
+	return testutil.NewMemStore(testutil.WithMemStoreClock(now), testutil.WithMemStoreKey(session.TokenHash))
 }
 
 // policyHarness runs the production private middleware shape over one manager:
 // LoadAndSave(SlideNonRemember(...)) with an authenticated-only terminal route.
 type policyHarness struct {
 	clk      *clock.Fixed
-	store    *policyStore
+	store    *testutil.MemStore
 	manager  *session.Manager
 	csrf     string
 	deadline time.Time // scs absolute deadline captured during the last login
@@ -448,7 +404,7 @@ func TestPolicyLogoutInvalidatesCookie(t *testing.T) {
 			if status := h.status(t, cookie); status != http.StatusUnauthorized {
 				t.Fatalf("after logout = %d, want 401", status)
 			}
-			if h.store.has(cookie.Value) {
+			if h.store.Has(cookie.Value) {
 				t.Fatal("logout must destroy the server-side session row")
 			}
 		})

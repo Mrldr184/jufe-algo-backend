@@ -1,7 +1,7 @@
 package repo
 
 // Batch ranking read for class statistics: ONE query for every leader team of a
-// class instead of the previous RankTeam-per-team loop.
+// class (avoids an N+1 per-team loop).
 //
 // The SQL keeps the exact joins / filters / ordering of the sqlc RankTeam query;
 // only the team predicate changes from "tm.team_id = $1" to

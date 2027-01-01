@@ -1,6 +1,6 @@
 package ojd_test
 
-// W3 第二批 —— /statistics/platforms 的可用性语义（契约级）。
+// Statistics/platforms 的可用性语义（契约级）。
 //
 // 规范 《统计怎么算》 统计口径 + 力扣例外：bound 由绑定关系判定（不是「有没有汇总行」）。
 //   - 未绑定：三数为 null（JSON null），不是 0；
@@ -72,7 +72,8 @@ func (f fakeBoundPlatforms) ListBoundPlatforms(ctx context.Context, userID strin
 
 type fixedOJDClock struct{ now time.Time }
 
-func (c fixedOJDClock) Now() time.Time { return c.now }
+func (c fixedOJDClock) Now() time.Time                  { return c.now }
+func (c fixedOJDClock) Since(t time.Time) time.Duration { return c.Now().Sub(t) }
 
 // TestPlatformsBoundDecidesNullNotZero 覆盖「bound 由绑定关系判定」：
 // 绑了但没数据 → 0；没绑 → null。

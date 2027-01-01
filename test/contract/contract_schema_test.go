@@ -1,8 +1,8 @@
 package contract_test
 
-// W1-B24 — 契约测试基座接入点。
+// 契约测试基座接入点。
 //
-// 背景：W1 期间 test/contract 被拆成 test/{router,security,unit,integration}，
+// 背景： 期间 test/contract 被拆成 test/{router,security,unit,integration}，
 // 本文件因此以「合入点」形式存在：用 test/contractkit 的 kin-openapi 基座，对**真实生产代码**
 // 产生的响应做 schema 级校验（而不是手写字段循环），保证 `go test ./test/contract/...` 仍是一条
 // 可执行的契约门禁。
@@ -19,6 +19,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
+	"path/filepath"
 	"testing"
 
 	"github.com/getkin/kin-openapi/openapi3"
@@ -69,6 +70,26 @@ func spec(t *testing.T) *openapi3.T {
 	doc, err := contractkit.LoadSpec()
 	if err != nil {
 		t.Fatalf("load OpenAPI spec: %v", err)
+	}
+	return doc
+}
+
+// loadContractFile loads and validates one standalone contract document
+// (private.yaml or public.yaml) referenced by root.yaml.
+func loadContractFile(t *testing.T, name string) *openapi3.T {
+	t.Helper()
+	root, err := contractkit.SpecPath()
+	if err != nil {
+		t.Fatalf("locate contract: %v", err)
+	}
+	loader := openapi3.NewLoader()
+	loader.IsExternalRefsAllowed = true
+	doc, err := loader.LoadFromFile(filepath.Join(filepath.Dir(root), name))
+	if err != nil {
+		t.Fatalf("load %s: %v", name, err)
+	}
+	if err := doc.Validate(loader.Context); err != nil {
+		t.Fatalf("%s invalid: %v", name, err)
 	}
 	return doc
 }

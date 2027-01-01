@@ -1,6 +1,6 @@
 package w7perf_test
 
-// W7-03 export scenarios:
+// Export scenarios:
 //   - CountExportRows precheck at the full 200k-row fixture scale;
 //   - HTTP create of a CLASS export whose precheck is 100,000 rows (250 members x 400);
 //   - the REAL worker generation path for that job (streamed CSV -> atomic file -> ZIP),

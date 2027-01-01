@@ -1,15 +1,9 @@
 package oji
 
-// 服务端抓取与赛历抓取的组装（W3c-08/09/10）。
-//
-// 为什么组装放在这里而不是 cmd/server：Go 的 internal 规则让 cmd/server（模块根的
-// cmd/ 目录）无法 import internal/oji/internal/**，而仓储与平台 fetcher 都在那里。
-// 本文件与 module.go 的 NewSyncJobService 同级，是 OJI 域对组合根暴露的装配点；
-// cmd/server 只负责把 River 适配器（app.SyncEnqueuer）和 OJD 的 app 端口传入。
-
 import (
 	"context"
 	"log/slog"
+	"time"
 
 	"jufe-algo/internal/oji/app"
 	"jufe-algo/internal/oji/internal/calendar"
@@ -23,6 +17,13 @@ import (
 	"jufe-algo/internal/platform/db"
 	"jufe-algo/internal/platform/ids"
 )
+
+// 服务端抓取与赛历抓取的组装。
+//
+// 为什么组装放在这里而不是 cmd/server：Go 的 internal 规则让 cmd/server（模块根的
+// cmd/ 目录）无法 import internal/oji/internal/**，而仓储与平台 fetcher 都在那里。
+// 本文件与 module.go 的 NewSyncJobService 同级，是 OJI 域对组合根暴露的装配点；
+// cmd/server 只负责把 River 适配器（app.SyncEnqueuer）和 OJD 的 app 端口传入。
 
 // ServerFetchers returns every platform fetcher the server can scrape (《用户与登录》:
 // CF / NowCoder / LeetCode); AtCoder is browser-plugin synced like LUOGU/QOJ.
@@ -96,4 +97,46 @@ func newSourceHealthService(database *db.DB, logger *slog.Logger) *app.SourceHea
 // sink is OJD's calendar upsert use case (ojdata/app.ContestService).
 func NewCalendarSync(sink app.CalendarSink, logger *slog.Logger) *app.CalendarSync {
 	return app.NewCalendarSync(CalendarFetchers(), sink, clock.System{}, logger)
+}
+
+// 数据源新鲜度对组合根暴露的读口（《数据从哪里来》）。
+//
+// cmd/server 与后台健康接口只读「存库状态」：探测由同步管线负责，接口路径上不打上游。
+// 这里把域内类型换成组合根能看的扁平结构，避免 cmd/server 依赖 internal/oji/internal/**，
+// 也让 httpapi 的响应类型只出现在组合根一处。
+
+// SourceHealthService is the freshness use case (built by sync_wiring.go).
+type SourceHealthService = app.SourceHealthService
+
+// SourceHealthReading is one platform's stored upstream freshness.
+type SourceHealthReading struct {
+	Platform         string
+	Status           string
+	LastUpstreamAt   *time.Time
+	CheckedAt        *time.Time
+	ConsecutiveEmpty int
+	LastError        *string
+}
+
+// SourceHealthReadings reads every wired platform's stored state (never probes).
+func SourceHealthReadings(ctx context.Context, service *SourceHealthService) ([]SourceHealthReading, error) {
+	if service == nil {
+		return nil, nil
+	}
+	snapshots, err := service.Snapshot(ctx)
+	if err != nil {
+		return nil, err
+	}
+	out := make([]SourceHealthReading, 0, len(snapshots))
+	for _, snapshot := range snapshots {
+		out = append(out, SourceHealthReading{
+			Platform:         snapshot.Platform,
+			Status:           string(snapshot.Status),
+			LastUpstreamAt:   snapshot.LastUpstreamAt,
+			CheckedAt:        snapshot.CheckedAt,
+			ConsecutiveEmpty: snapshot.ConsecutiveEmpty,
+			LastError:        snapshot.LastError,
+		})
+	}
+	return out, nil
 }

@@ -41,8 +41,8 @@ func (f *fakeUsers) FindByID(ctx context.Context, userID string) (domain.User, e
 
 // fakeSession records what the use case did to the session.
 type fakeSession struct {
-	userID    string
-	csrf      string
+	userID        string
+	csrf          string
 	loginFor      string
 	loginVer      int
 	loginRemember bool
@@ -80,9 +80,14 @@ func activeUser() domain.User {
 	}
 }
 
-// newService wires the fakes.
+// newService wires the fakes around the password method.
 func newService(users *fakeUsers, sessions *fakeSession) *app.Service {
-	return app.NewService(users, sessions, okVerifier)
+	return app.NewService(users, app.NewPasswordAuthenticator(users, okVerifier), sessions)
+}
+
+// login is the call shape every test below uses.
+func login(service *app.Service, username, password string, remember bool) (app.LoginResult, error) {
+	return service.Login(context.Background(), app.Credentials{Username: username, Password: password}, remember)
 }
 
 // TestLoginSuccess starts a session and stamps the version.
@@ -91,7 +96,7 @@ func TestLoginSuccess(t *testing.T) {
 	sessions := &fakeSession{}
 	service := newService(&fakeUsers{byName: map[string]domain.User{user.Username: user}}, sessions)
 
-	result, err := service.Login(context.Background(), user.Username, "any-password", true)
+	result, err := login(service, user.Username, "any-password", true)
 	if err != nil {
 		t.Fatalf("login: %v", err)
 	}
@@ -102,8 +107,53 @@ func TestLoginSuccess(t *testing.T) {
 		t.Fatalf("session user = %q", sessions.loginFor)
 	}
 	if sessions.loginVer != user.SessionVersion {
-		t.Fatalf("session_version = %d, want %d (W1-B07 compares it on every request)", sessions.loginVer, user.SessionVersion)
+		t.Fatalf("session_version = %d, want %d (compared on every private request)", sessions.loginVer, user.SessionVersion)
 	}
+}
+
+// TestLoginWorksWithAnyAuthenticator proves the seam: the use case opens a
+// session for whatever account the method proves, without knowing how.
+func TestLoginWorksWithAnyAuthenticator(t *testing.T) {
+	user := activeUser()
+	sessions := &fakeSession{csrf: "stale"}
+	method := authenticatorFunc(func(context.Context, app.Credentials) (app.User, error) { return user, nil })
+	service := app.NewService(&fakeUsers{err: errors.New("profile lookup must not run at login")}, method, sessions)
+
+	if _, err := login(service, "whoever", "whatever-pw", false); err != nil {
+		t.Fatalf("login: %v", err)
+	}
+	if sessions.loginFor != user.ID || sessions.loginVer != user.SessionVersion {
+		t.Fatalf("session stamped %q/%d, want %q/%d", sessions.loginFor, sessions.loginVer, user.ID, user.SessionVersion)
+	}
+	if sessions.loginRemember {
+		t.Fatal("remember must default to false")
+	}
+}
+
+// TestLoginRejectsInactiveAccountEvenWhenAuthenticated keeps the account-state
+// rule in the use case: a proven identity that is not ACTIVE still gets the
+// uniform credentials error and never reaches the session manager.
+func TestLoginRejectsInactiveAccountEvenWhenAuthenticated(t *testing.T) {
+	sessions := &fakeSession{}
+	method := authenticatorFunc(func(context.Context, app.Credentials) (app.User, error) {
+		return withStatus(activeUser(), domain.StatusDisabled), nil
+	})
+	service := app.NewService(&fakeUsers{}, method, sessions)
+
+	_, err := login(service, "jufe_admin", "any-password", false)
+	if code := problem.AsError(err).Code; code != problem.Unauthenticated {
+		t.Fatalf("code = %s, want UNAUTHENTICATED", code)
+	}
+	if sessions.loginFor != "" {
+		t.Fatal("a disabled account must not open a session")
+	}
+}
+
+// authenticatorFunc adapts a function to Authenticator (test seam).
+type authenticatorFunc func(context.Context, app.Credentials) (app.User, error)
+
+func (f authenticatorFunc) Authenticate(ctx context.Context, cred app.Credentials) (app.User, error) {
+	return f(ctx, cred)
 }
 
 // TestLoginFailuresAreIndistinguishable is the anti-enumeration assertion.
@@ -126,7 +176,7 @@ func TestLoginFailuresAreIndistinguishable(t *testing.T) {
 				users.byName[active.Username] = testCase.user
 			}
 			service := newService(users, &fakeSession{})
-			_, err := service.Login(context.Background(), active.Username, "any-password", false)
+			_, err := login(service, active.Username, "any-password", false)
 			if err == nil {
 				t.Fatal("expected failure")
 			}
@@ -142,7 +192,7 @@ func TestLoginWrongPassword(t *testing.T) {
 	user := activeUser()
 	user.PasswordHash = "different"
 	service := newService(&fakeUsers{byName: map[string]domain.User{user.Username: user}}, &fakeSession{})
-	_, err := service.Login(context.Background(), user.Username, "any-password", false)
+	_, err := login(service, user.Username, "any-password", false)
 	if err == nil {
 		t.Fatal("expected failure")
 	}
@@ -155,7 +205,7 @@ func TestLoginWrongPassword(t *testing.T) {
 func TestLoginBadShapeFailsBeforeDatabase(t *testing.T) {
 	users := &fakeUsers{err: errors.New("repo must not be called")}
 	service := newService(users, &fakeSession{})
-	if _, err := service.Login(context.Background(), "", "short", false); err == nil {
+	if _, err := login(service, "", "short", false); err == nil {
 		t.Fatal("expected failure")
 	}
 }
@@ -165,7 +215,7 @@ func TestLoginBadShapeFailsBeforeDatabase(t *testing.T) {
 func TestLoginRepoErrorIsInternal(t *testing.T) {
 	users := &fakeUsers{err: errors.New("db down")}
 	service := newService(users, &fakeSession{})
-	_, err := service.Login(context.Background(), "jufe_admin", "any-password", false)
+	_, err := login(service, "jufe_admin", "any-password", false)
 	if err == nil {
 		t.Fatal("expected failure")
 	}

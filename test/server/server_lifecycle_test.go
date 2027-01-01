@@ -1,10 +1,10 @@
 package server_test
 
-// A1 — cmd/server lifecycle coverage (task-29 A1). These tests drive the real
+// cmd/server lifecycle coverage. These tests drive the real
 // binary through os/exec: the composition root is the one file nobody will ever
 // unit-test from the inside, and a broken wiring only shows up at process level.
 //
-// Spec: 《用户与登录》 / 06 W1-B19（serve 绝不建账号，缺 ADMIN 时 fail-fast 并提示 seed）、
+// Spec: 《用户与登录》（serve 绝不建账号，缺 ADMIN 时 fail-fast 并提示 seed）、
 // 《本地跑起来》（/healthz 200 + SIGTERM 优雅停机）、08:225（healthz 200）、《代码怎么组织》（唯一组合根）。
 
 import (
@@ -100,7 +100,7 @@ func TestServeHealthyAndGracefulShutdown(t *testing.T) {
 	root := testutil.ModuleRoot(t)
 	dsn := migratedDB(t)
 
-	// serve refuses to start without an ADMIN, so bootstrap one first (W1-B19).
+	// serve refuses to start without an ADMIN, so bootstrap one first.
 	seedResult := testutil.Run(t, bin, root, testutil.EnvWith(
 		"DATABASE_URL="+dsn,
 		"BOOTSTRAP_ADMIN_PASSWORD="+testPassword,
@@ -115,7 +115,7 @@ func TestServeHealthyAndGracefulShutdown(t *testing.T) {
 		// Windows has no deliverable SIGTERM for a non-console child: Go exposes no
 		// Process.Signal for SIGTERM and GenerateConsoleCtrlEvent is not wired through
 		// os/exec. The graceful path is therefore unverifiable here; it is covered on
-		// Linux CI and reported as a gap in EVIDENCE-W1-TESTS.md (§未覆盖).
+		// Linux CI; tracked as an unverified gap on non-Linux hosts.
 		t.Logf("SKIP graceful-SIGTERM assertion on %s: the platform cannot deliver SIGTERM to a child process; healthz=200 was verified above", runtime.GOOS)
 		return
 	}

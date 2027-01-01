@@ -11,18 +11,20 @@ package app
 
 import (
 	"context"
+
+	iamapp "jufe-algo/internal/iam/app"
 )
 
 // ContestAggregateService implements ContestAggregateReader (OJD's read port).
 type ContestAggregateService struct {
 	contests ContestRepo
-	users    UserReader
+	users    iamapp.UserDirectory
 	orgs     OrgReader
 }
 
 // NewContestAggregateService wires the read port. users/orgs are IAM/ORG Readers
 // injected by the composition root (OJD never reads their schemas directly).
-func NewContestAggregateService(contests ContestRepo, users UserReader, orgs OrgReader) *ContestAggregateService {
+func NewContestAggregateService(contests ContestRepo, users iamapp.UserDirectory, orgs OrgReader) *ContestAggregateService {
 	return &ContestAggregateService{contests: contests, users: users, orgs: orgs}
 }
 

@@ -1,14 +1,15 @@
 package http
 
-// OJI binding endpoints: create / list / rebind / sync-state (《用户与登录》).
-
 import (
 	"context"
 
 	privateapi "jufe-algo/api/gen/go/private"
 	"jufe-algo/internal/oji/app"
 	"jufe-algo/internal/platform/authz"
+	"jufe-algo/internal/platform/httpkit"
 )
+
+// OJI binding endpoints: create / list / rebind / sync-state (《用户与登录》).
 
 // BindingUseCase is the narrow binding surface this adapter needs.
 type BindingUseCase interface {
@@ -23,33 +24,24 @@ type BindingUseCase interface {
 // BindingHandler implements the oj-accounts operations, including the unified
 // overview and the platform-scoped unbind command.
 type BindingHandler struct {
-	sessions SessionReader
-	roles    RoleReader
 	bindings BindingUseCase
 	overview SyncOverviewUseCase
 }
 
 // NewBindingHandler builds the handler from narrow ports.
-func NewBindingHandler(sessions SessionReader, roles RoleReader, bindings BindingUseCase,
-	overview SyncOverviewUseCase) *BindingHandler {
-	return &BindingHandler{sessions: sessions, roles: roles, bindings: bindings, overview: overview}
-}
-
-// principal resolves the caller from the session.
-func (h *BindingHandler) principal(ctx context.Context) (authz.Principal, error) {
-	userID := h.sessions.UserID(ctx)
-	return h.roles.Principal(ctx, userID)
+func NewBindingHandler(bindings BindingUseCase, overview SyncOverviewUseCase) *BindingHandler {
+	return &BindingHandler{bindings: bindings, overview: overview}
 }
 
 // PostOJAccount binds a platform handle; 201 + Location.
 func (h *BindingHandler) PostOJAccount(ctx context.Context,
 	request privateapi.PostOJAccountRequestObject) (privateapi.PostOJAccountResponseObject, error) {
-	actor, err := h.principal(ctx)
+	actor, err := authz.FromContext(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if request.Body == nil {
-		return nil, errMissingBody
+	if err := httpkit.RequireBody(request.Body); err != nil {
+		return nil, err
 	}
 	view, err := h.bindings.Create(ctx, actor, string(request.Body.Platform), request.Body.Username)
 	if err != nil {
@@ -65,7 +57,7 @@ func (h *BindingHandler) PostOJAccount(ctx context.Context,
 // GetOJAccounts lists the caller's bindings with sync summaries.
 func (h *BindingHandler) GetOJAccounts(ctx context.Context,
 	_ privateapi.GetOJAccountsRequestObject) (privateapi.GetOJAccountsResponseObject, error) {
-	actor, err := h.principal(ctx)
+	actor, err := authz.FromContext(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -83,12 +75,12 @@ func (h *BindingHandler) GetOJAccounts(ctx context.Context,
 // PatchOJAccount rebinds one handle.
 func (h *BindingHandler) PatchOJAccount(ctx context.Context,
 	request privateapi.PatchOJAccountRequestObject) (privateapi.PatchOJAccountResponseObject, error) {
-	actor, err := h.principal(ctx)
+	actor, err := authz.FromContext(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if request.Body == nil {
-		return nil, errMissingBody
+	if err := httpkit.RequireBody(request.Body); err != nil {
+		return nil, err
 	}
 	view, err := h.bindings.Rebind(ctx, actor, request.Id.String(), request.Body.Username)
 	if err != nil {
@@ -100,7 +92,7 @@ func (h *BindingHandler) PatchOJAccount(ctx context.Context,
 // GetOJAccountSyncState returns the sync summary of one binding.
 func (h *BindingHandler) GetOJAccountSyncState(ctx context.Context,
 	request privateapi.GetOJAccountSyncStateRequestObject) (privateapi.GetOJAccountSyncStateResponseObject, error) {
-	actor, err := h.principal(ctx)
+	actor, err := authz.FromContext(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -115,7 +107,7 @@ func (h *BindingHandler) GetOJAccountSyncState(ctx context.Context,
 // deletes the binding + sync_states in one transaction (《用户与登录》).
 func (h *BindingHandler) DeleteOJAccount(ctx context.Context,
 	request privateapi.DeleteOJAccountRequestObject) (privateapi.DeleteOJAccountResponseObject, error) {
-	actor, err := h.principal(ctx)
+	actor, err := authz.FromContext(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -123,4 +115,48 @@ func (h *BindingHandler) DeleteOJAccount(ctx context.Context,
 		return nil, err
 	}
 	return privateapi.DeleteOJAccount204Response{}, nil
+}
+
+// Mapping helpers between OJI app types and the generated contract types.
+
+// accountJSON merges one binding and its sync summary into the OJAccount shape.
+func accountJSON(view app.BindingView) privateapi.OJAccount {
+	account, state := view.Account, view.State
+	pending := state.PendingFullSync
+	lastFetched := state.LastFetchedCount
+	consecutive := state.ConsecutiveFail
+	boundAt := account.BoundAt
+	return privateapi.OJAccount{
+		Id:                 httpkit.MustUUID(account.ID),
+		Platform:           privateapi.Platform(account.Platform),
+		Username:           account.Username,
+		BindingVersion:     account.BindingVersion,
+		BoundAt:            &boundAt,
+		Mode:               privateapi.SyncMode(state.Mode),
+		Status:             privateapi.SyncStatus(state.Status),
+		PendingFullSync:    &pending,
+		LastSuccessAt:      state.LastSuccessAt,
+		LastFetchedCount:   &lastFetched,
+		ConsecutiveFailure: &consecutive,
+	}
+}
+
+// stateJSON maps the sync summary. accountID is the binding id
+// (platform_accounts.id), never the user id: private.yaml SyncState.account_id.
+func stateJSON(state app.SyncState, accountID string) privateapi.SyncState {
+	checkpoint := state.Checkpoint
+	lastFetched := state.LastFetchedCount
+	consecutive := state.ConsecutiveFail
+	return privateapi.SyncState{
+		AccountId:          httpkit.MustUUID(accountID),
+		Platform:           privateapi.Platform(state.Platform),
+		Mode:               privateapi.SyncMode(state.Mode),
+		Status:             privateapi.SyncStatus(state.Status),
+		Checkpoint:         &checkpoint,
+		PendingFullSync:    state.PendingFullSync,
+		LastSuccessAt:      state.LastSuccessAt,
+		LastError:          state.LastError,
+		LastFetchedCount:   &lastFetched,
+		ConsecutiveFailure: consecutive,
+	}
 }

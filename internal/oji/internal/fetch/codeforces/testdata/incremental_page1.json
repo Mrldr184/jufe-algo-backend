@@ -1,0 +1,4 @@
+{"status":"OK","result":[
+  {"id":105,"contestId":1,"problem":{"index":"A"},"verdict":"OK","creationTimeSeconds":1700000100},
+  {"id":104,"contestId":1,"problem":{"index":"B"},"verdict":"OK","creationTimeSeconds":1700000090}
+]}

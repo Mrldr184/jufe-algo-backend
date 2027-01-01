@@ -1,6 +1,6 @@
 package w5_test
 
-// CNT/EXP 补测（W7-02，矩阵 G-16/G-21/G-40/G-41 + 未读红点零值边界）：
+// CNT/EXP 边界（含未读红点零值）：
 // 公告成功 PATCH 与详情 404、私信消息分页、群发消息中心分页/排序、导出下载 Range。
 // 全部从 《文化与公告》 与 private.yaml 推导。
 
@@ -8,7 +8,7 @@ import (
 	"context"
 	"fmt"
 	"net/http"
-	"net/http/httptest"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -87,34 +87,11 @@ func TestContentMessagePaginationG40(t *testing.T) {
 		}
 	}
 
-	// limit=2 遍历：顺序必须是 created_at DESC（ids[4] → ids[0]）。
+	// limit=2 遍历：顺序必须是 created_at DESC（ids[4] → ids[0]），且每页最多 2 条。
 	want := []string{ids[4], ids[3], ids[2], ids[1], ids[0]}
-	collected := make([]string, 0, len(want))
-	path := messagesPath + "?limit=2"
-	for pageNo := 0; pageNo < 5; pageNo++ {
-		resp := s.get(t, path, userB)
-		requireStatus(t, resp, http.StatusOK)
-		body := decodeMap(t, resp)
-		items, _ := body["items"].([]any)
-		if len(items) > 2 {
-			t.Fatalf("message page size = %d, want <= 2", len(items))
-		}
-		for _, item := range items {
-			collected = append(collected, item.(map[string]any)["id"].(string))
-		}
-		next, _ := body["next"].(string)
-		if next == "" {
-			break
-		}
-		path = next
-	}
-	if len(collected) != len(want) {
+	collected := s.collectPageIDsLimited(t, messagesPath+"?limit=2", userB, 5, 2)
+	if !slices.Equal(collected, want) {
 		t.Fatalf("paged messages = %v, want %v", collected, want)
-	}
-	for i := range want {
-		if collected[i] != want[i] {
-			t.Fatalf("message order[%d] = %s, want %s (%v)", i, collected[i], want[i], collected)
-		}
 	}
 
 	// 边界：limit 越界 → 400；非法 cursor → 400。
@@ -183,23 +160,8 @@ func TestContentBroadcastPaginationG41(t *testing.T) {
 	}
 
 	// limit=1 游标分页：两页拼起来恰好两封、无重复。
-	collected := make([]string, 0, 2)
-	path := "/api/broadcasts?limit=1"
-	for pageNo := 0; pageNo < 4; pageNo++ {
-		resp := s.get(t, path, recipient)
-		requireStatus(t, resp, http.StatusOK)
-		body := decodeMap(t, resp)
-		pageItems, _ := body["items"].([]any)
-		for _, item := range pageItems {
-			collected = append(collected, item.(map[string]any)["id"].(string))
-		}
-		next, _ := body["next"].(string)
-		if next == "" {
-			break
-		}
-		path = next
-	}
-	if len(collected) != 2 || collected[0] != firstID || collected[1] != secondID {
+	collected := s.collectPageIDs(t, "/api/broadcasts?limit=1", recipient, 4)
+	if !slices.Equal(collected, []string{firstID, secondID}) {
 		t.Fatalf("paged broadcasts = %v, want [%s %s]", collected, firstID, secondID)
 	}
 
@@ -243,14 +205,18 @@ func TestExportDownloadRangeG21(t *testing.T) {
 	}
 
 	// 命中：bytes=0-9 → 206 + Content-Range + 前 10 字节。
-	req := newRangeRequest(t, s, jobID, userID, "bytes=0-9")
+	rangeGet := func(raw string) httpResponse {
+		t.Helper()
+		return s.getWith(t, filePath(jobID), userID, map[string]string{"Range": raw})
+	}
+	req := rangeGet("bytes=0-9")
 	requireStatus(t, req, http.StatusPartialContent)
 	requireHeader(t, req, "Content-Range", fmt.Sprintf("bytes 0-9/%d", size))
 	if len(req.Body) != 10 || string(req.Body) != string(full.Body[:10]) {
 		t.Fatalf("range body = %d bytes, want the first 10 bytes", len(req.Body))
 	}
 	// 开放区间 bytes=<start>- → 到文件末尾。
-	req = newRangeRequest(t, s, jobID, userID, fmt.Sprintf("bytes=%d-", size-3))
+	req = rangeGet(fmt.Sprintf("bytes=%d-", size-3))
 	requireStatus(t, req, http.StatusPartialContent)
 	requireHeader(t, req, "Content-Range", fmt.Sprintf("bytes %d-%d/%d", size-3, size-1, size))
 	if string(req.Body) != string(full.Body[size-3:]) {
@@ -258,16 +224,7 @@ func TestExportDownloadRangeG21(t *testing.T) {
 	}
 	// 非法：语法、后缀区间、多区间、起点越界 → 400 INVALID_ARGUMENT。
 	for _, raw := range []string{"bytes=abc", "bytes=-5", "bytes=0-1,3-4", fmt.Sprintf("bytes=%d-", size)} {
-		resp := newRangeRequest(t, s, jobID, userID, raw)
+		resp := rangeGet(raw)
 		requireProblem(t, resp, http.StatusBadRequest, "INVALID_ARGUMENT")
 	}
-}
-
-// newRangeRequest performs a GET with a single Range header.
-func newRangeRequest(t *testing.T, s *w5Stack, jobID, userID, rawRange string) httpResponse {
-	t.Helper()
-	req := httptest.NewRequest(http.MethodGet, filePath(jobID), nil)
-	req.Header.Set("Range", rawRange)
-	req.Header.Set("X-Test-User", userID)
-	return s.serve(t, req)
 }

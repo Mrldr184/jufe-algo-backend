@@ -2,9 +2,8 @@
 
 package app_test
 
-// P0 端到端（app 层，真 PostgreSQL）：授权码 → claim → PKCE token 交换。
-// 锁定 pluginFromRow 必须带回 Challenge/CodeHash/ClaimCodeHash；否则合法
-// code + 正确 verifier 的 Exchange 会因 Challenge 为空而恒 422（《数据从哪里来》）。
+// 端到端（app 层，真 PostgreSQL）：授权码 → claim → PKCE token 交换；锁定
+// pluginFromRow 必须带回 Challenge/CodeHash/ClaimCodeHash。
 
 import (
 	"errors"
@@ -22,15 +21,13 @@ import (
 
 func TestIntegrationPluginAuthorizationPKCEExchange(t *testing.T) {
 	env := w3bOpen(t)
-	// The claim/activate SQL filters on DB now(); align the injected clock with real time
-	// so the 2-minute code window is actually in the future.
+	// claim/activate SQL filters on DB now(); align the injected clock with real time.
 	env.clock.now = time.Now().UTC()
 	verifier, err := domain.RandomSecret()
 	if err != nil {
 		t.Fatalf("verifier: %v", err)
 	}
 	challenge := domain.PKCEChallenge(verifier)
-
 	pluginRepo := repo.NewPluginRepo(env.pool)
 	service := app.NewPluginAuthService(pluginRepo, tx.NewManager(env.pool, nil), env.clock, &w3bIDs{},
 		nil, slog.New(slog.NewTextHandler(io.Discard, nil)))
@@ -40,62 +37,34 @@ func TestIntegrationPluginAuthorizationPKCEExchange(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CreateGrant: %v", err)
 	}
-	if grant.Authorization.Challenge != challenge {
-		t.Fatalf("CreateGrant challenge = %q，want %q（插入回读必须带回 challenge）",
-			grant.Authorization.Challenge, challenge)
+	if grant.Authorization.Challenge != challenge || grant.Authorization.CodeHash == "" || grant.Authorization.ClaimCodeHash == "" {
+		t.Fatalf("CreateGrant grant = %+v, want challenge + hashes", grant.Authorization)
 	}
-	if grant.Authorization.CodeHash == "" || grant.Authorization.ClaimCodeHash == "" {
-		t.Fatalf("CreateGrant hashes = %q/%q，want non-empty",
-			grant.Authorization.CodeHash, grant.Authorization.ClaimCodeHash)
-	}
-
 	claim, err := service.Claim(env.ctx, grant.ClaimCode)
-	if err != nil {
-		t.Fatalf("Claim: %v", err)
+	if err != nil || claim.Challenge != challenge {
+		t.Fatalf("Claim = %+v err=%v, want challenge %q", claim, err, challenge)
 	}
-	if claim.Challenge != challenge {
-		t.Fatalf("Claim challenge = %q，want %q（pluginFromRow 漏映射 Challenge 的 P0）",
-			claim.Challenge, challenge)
-	}
-
 	codeHash := domain.HashSecret(claim.Code)
 	pending, err := pluginRepo.ByCodeHash(env.ctx, codeHash)
 	if err != nil {
 		t.Fatalf("ByCodeHash: %v", err)
 	}
-	if pending.Challenge != challenge {
-		t.Fatalf("ByCodeHash challenge = %q，want %q", pending.Challenge, challenge)
+	if pending.Challenge != challenge || pending.CodeHash != codeHash || pending.ClaimCodeHash != domain.HashSecret(grant.ClaimCode) {
+		t.Fatalf("pending = %+v, want challenge and both hashes", pending)
 	}
-	if pending.CodeHash != codeHash || pending.ClaimCodeHash != domain.HashSecret(grant.ClaimCode) {
-		t.Fatalf("hashes = %q/%q，want %q/%q",
-			pending.CodeHash, pending.ClaimCodeHash, codeHash, domain.HashSecret(grant.ClaimCode))
-	}
-
 	token, err := service.Exchange(env.ctx, app.TokenRequest{Code: claim.Code, CodeVerifier: verifier})
-	if err != nil {
-		t.Fatalf("Exchange with correct verifier failed（PKCE 回归）: %v", err)
-	}
-	if token.Token == "" || token.Scope != domain.PluginScope {
-		t.Fatalf("token result = %+v，want non-empty token + scope %q", token, domain.PluginScope)
-	}
-	if !token.ExpiresAt.After(env.clock.Now()) {
-		t.Fatalf("token expiry = %s，want after %s", token.ExpiresAt, env.clock.Now())
+	if err != nil || token.Token == "" || token.Scope != domain.PluginScope || !token.ExpiresAt.After(env.clock.Now()) {
+		t.Fatalf("Exchange = %+v err=%v, want token+scope+future expiry", token, err)
 	}
 	authenticated, err := service.Authenticate(env.ctx, token.Token)
-	if err != nil {
-		t.Fatalf("Authenticate: %v", err)
-	}
-	if authenticated.Status != "ACTIVE" || authenticated.Platform != "LUOGU" {
-		t.Fatalf("authenticated row = %+v，want ACTIVE/LUOGU", authenticated)
+	if err != nil || authenticated.Status != "ACTIVE" || authenticated.Platform != "LUOGU" {
+		t.Fatalf("Authenticate = %+v err=%v, want ACTIVE/LUOGU", authenticated, err)
 	}
 
-	// 反向：错误 verifier 必须仍被拒绝（证明 PKCE 真的在比较，而非恒真）。
 	otherVerifier, err := domain.RandomSecret()
 	if err != nil {
 		t.Fatalf("other verifier: %v", err)
 	}
-	// 第二次授权换一个平台：同平台已有 ACTIVE 授权时 CreateGrant 按契约 409
-	// （private.yaml#postPluginAuthorization），本用例只验证错误 verifier 被拒。
 	secondGrant, err := service.CreateGrant(env.ctx, actor, "QOJ", challenge, "userscript", "0.1.5", "")
 	if err != nil {
 		t.Fatalf("second CreateGrant: %v", err)
@@ -106,6 +75,6 @@ func TestIntegrationPluginAuthorizationPKCEExchange(t *testing.T) {
 	}
 	if _, err := service.Exchange(env.ctx,
 		app.TokenRequest{Code: secondClaim.Code, CodeVerifier: otherVerifier}); !errors.Is(err, app.ErrPluginCodeInvalid) {
-		t.Fatalf("wrong verifier error = %v，want ErrPluginCodeInvalid", err)
+		t.Fatalf("wrong verifier error = %v, want ErrPluginCodeInvalid", err)
 	}
 }

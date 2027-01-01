@@ -1,12 +1,12 @@
 package main
 
-// River client assembly (W1-B21, ADR-004).
+// River client assembly (ADR-004).
 //
-// I-34: the schema must be set on BOTH rivermigrate.Config (river.go) and
+// The schema must be set on BOTH rivermigrate.Config (river.go) and
 // river.Config (this file). Omitting either silently falls back to the
 // connection search_path (public) while still reporting success.
 //
-// 周期作业的注册口径（W3b/W3c）：
+// 周期作业的注册口径：
 //   · 每个周期作业都由 periodicSpec 描述（id/schedule/queue/args），组装时先校验 ID
 //     唯一：River 的 PeriodicJobBundle.AddMany 遇到重复 ID 会**panic**，在组合根把它降级
 //     成一个可返回的错误，启动失败的根因更清楚；
@@ -44,13 +44,13 @@ const (
 	// 几十页历史（CF 限流 1 req/2.2s），成就重算也要遍历全站用户；1 分钟会把它们
 	// 正常杀掉。10 分钟仍远小于默认的 stuck-job 救援阈值（1h）。
 	riverJobTimeout = 10 * time.Minute
-	// riverRankingInterval is the W3b-03 snapshot cadence (《数据长什么样》: 60s refresh).
+	// riverRankingInterval is the snapshot cadence (《数据长什么样》: 60s refresh).
 	riverRankingInterval = 60 * time.Second
 )
 
 // riverQueues is the per-domain queue set from ADR-004 / 《版本与工具链》
 //
-// "export" and "content" are the W5 queues (export job execution, broadcast
+// "export" and "content" are the queues (export job execution, broadcast
 // fan-out); the queue names live in w5_river.go so enqueue and worker registration
 // cannot drift.
 var riverQueues = map[string]river.QueueConfig{
@@ -104,7 +104,7 @@ func buildPeriodicJobs(specs []periodicSpec) ([]*river.PeriodicJob, error) {
 	return jobs, nil
 }
 
-// hourlyAtMinute runs once per hour at MM:00 (legacy v1 contest-calendar cadence).
+// hourlyAtMinute runs once per hour at MM:00.
 type hourlyAtMinute struct{ minute int }
 
 // Next implements river.PeriodicSchedule.
@@ -116,11 +116,11 @@ func (s hourlyAtMinute) Next(current time.Time) time.Time {
 	return next
 }
 
-// everyNthHourAtMinute runs every N hours at MM:00 (legacy v1: LeetCode every 6h).
+// everyNthHourAtMinute runs every N hours at MM:00 (LeetCode every 6h).
 type everyNthHourAtMinute struct{ hours, minute int }
 
 // Next implements river.PeriodicSchedule. Hour alignment uses the time's own location,
-// which is the server's local zone — the same semantics the legacy cron had.
+// which is the server's local zone.
 func (s everyNthHourAtMinute) Next(current time.Time) time.Time {
 	base := current.Truncate(time.Hour).Add(time.Duration(s.minute) * time.Minute)
 	for offset := 0; offset <= s.hours; offset++ {
@@ -154,7 +154,7 @@ func newRiverClient(pool *pgxpool.Pool, logger *slog.Logger, hooks []rivertype.H
 	periodic := extraPeriodic
 
 	client, err := river.NewClient[pgx.Tx](riverpgxv5.New(pool), &river.Config{
-		Schema:          riverSchema, // I-34 setting #2
+		Schema:          riverSchema, // Setting #2
 		Logger:          logger,
 		JobTimeout:      riverJobTimeout,
 		SoftStopTimeout: riverSoftStopTimeout,
@@ -169,7 +169,7 @@ func newRiverClient(pool *pgxpool.Pool, logger *slog.Logger, hooks []rivertype.H
 	return client, nil
 }
 
-// registerOJDWorkers adds OJD's read-model jobs (W3b-03 ranking / W3b-06 signals).
+// registerOJDWorkers adds OJD's read-model jobs (ranking / signals).
 func registerOJDWorkers(workers *river.Workers, module *ojdata.Module) {
 	if module == nil {
 		return
@@ -228,7 +228,7 @@ func stopRiver(client *river.Client[pgx.Tx], logger *slog.Logger) error {
 		if stopErr := client.StopAndCancel(hardCtx); stopErr != nil {
 			return fmt.Errorf("river hard stop: %w", stopErr)
 		}
-		// Hard stop succeeded: still log the completion line (W7-R46 follow-up), exactly
+		// Hard stop succeeded: still log the completion line, exactly
 		// as the soft-stop path below does, so "river stopped" is path-independent.
 		logger.Info("serve: river stopped")
 		return nil

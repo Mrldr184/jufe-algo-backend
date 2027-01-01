@@ -4,30 +4,14 @@ package contract_test
 // 只有 string + maxLength 64，且不能打开 additionalProperties。
 
 import (
-	"path/filepath"
 	"testing"
 
 	"github.com/getkin/kin-openapi/openapi3"
-
-	"jufe-algo/test/contractkit"
 )
 
 func publicSyncSpec(t *testing.T) *openapi3.T {
 	t.Helper()
-	root, err := contractkit.SpecPath()
-	if err != nil {
-		t.Fatalf("locate contract: %v", err)
-	}
-	loader := openapi3.NewLoader()
-	loader.IsExternalRefsAllowed = true
-	doc, err := loader.LoadFromFile(filepath.Join(filepath.Dir(root), "public.yaml"))
-	if err != nil {
-		t.Fatalf("load public.yaml: %v", err)
-	}
-	if err := doc.Validate(loader.Context); err != nil {
-		t.Fatalf("public.yaml invalid: %v", err)
-	}
-	return doc
+	return loadContractFile(t, "public.yaml")
 }
 
 func TestPluginSyncSessionCreateAccountContract(t *testing.T) {

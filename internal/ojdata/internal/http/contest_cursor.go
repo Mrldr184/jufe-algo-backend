@@ -11,7 +11,6 @@ package http
 import (
 	"encoding/hex"
 	"net/url"
-	"strconv"
 	"strings"
 	"time"
 
@@ -146,7 +145,6 @@ func decodeCalendarCursor(raw string, now time.Time) (*app.CalendarCursor, error
 
 func contestQueryValues(query app.ContestQuery) url.Values {
 	values := url.Values{}
-	values.Set("limit", strconv.Itoa(query.Limit))
 	if query.Scope == domain.ContestScopeAll {
 		values.Set("scope", domain.ContestScopeAll)
 	} else {
@@ -174,11 +172,8 @@ func contestQueryValues(query app.ContestQuery) url.Values {
 }
 
 func contestPath(query app.ContestQuery, rawCursor string) string {
-	values := contestQueryValues(query)
-	if rawCursor != "" {
-		values.Set("cursor", rawCursor)
-	}
-	return "/api/contests?" + values.Encode()
+	base := &url.URL{Path: "/api/contests", RawQuery: contestQueryValues(query).Encode()}
+	return httpkit.LinkFor(base, query.Limit, rawCursor)
 }
 
 func contestFirstPath(query app.ContestQuery) string { return contestPath(query, "") }
@@ -197,7 +192,6 @@ func contestNextLink(query app.ContestQuery, last app.ContestItem, snapshot, now
 
 func calendarQueryValues(view app.CalendarQueryView) url.Values {
 	values := url.Values{}
-	values.Set("limit", strconv.Itoa(view.Limit))
 	if !view.From.IsZero() {
 		values.Set("from", view.From.UTC().Format(time.RFC3339Nano))
 	}
@@ -214,11 +208,8 @@ func calendarQueryValues(view app.CalendarQueryView) url.Values {
 }
 
 func calendarPath(view app.CalendarQueryView, rawCursor string) string {
-	values := calendarQueryValues(view)
-	if rawCursor != "" {
-		values.Set("cursor", rawCursor)
-	}
-	return "/api/contest-calendar?" + values.Encode()
+	base := &url.URL{Path: "/api/contest-calendar", RawQuery: calendarQueryValues(view).Encode()}
+	return httpkit.LinkFor(base, view.Limit, rawCursor)
 }
 
 func calendarFirstPath(view app.CalendarQueryView) string { return calendarPath(view, "") }

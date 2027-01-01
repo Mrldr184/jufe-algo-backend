@@ -1,11 +1,10 @@
 package http
 
-// W3 —— 排行榜游标的编解码边界（契约：非法/过期游标 400 INVALID_ARGUMENT）
+// 排行榜游标的编解码边界（契约：非法/过期游标 400 INVALID_ARGUMENT）
 // 与翻页链接（self/first/prev/next/last）。
 
 import (
 	"errors"
-	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -86,10 +85,7 @@ func cursorKeyOf(t *testing.T, link *string, now time.Time) string {
 	if link == nil {
 		t.Fatalf("link is nil")
 	}
-	parsed, err := url.Parse(*link)
-	if err != nil {
-		t.Fatalf("parse link %q: %v", *link, err)
-	}
+	parsed := parsePageLink(t, *link)
 	raw := parsed.Query().Get("cursor")
 	if raw == "" {
 		t.Fatalf("link %q has no cursor", *link)
@@ -126,10 +122,7 @@ func TestRankLinksPinSnapshot(t *testing.T) {
 	if last == "" {
 		t.Fatal("last = empty string, want the real last-page URL of a 6-row snapshot")
 	}
-	parsed, err := url.Parse(last)
-	if err != nil {
-		t.Fatalf("parse last: %v", err)
-	}
+	parsed := parsePageLink(t, last)
 	lastCursor := parsed.Query().Get("cursor")
 	if lastCursor == "" {
 		t.Fatalf("last = %q, want a paginated link", last)
@@ -177,10 +170,7 @@ func TestRankingSelfPathEchoesCursor(t *testing.T) {
 	query := app.RankingQuery{Scope: "GLOBAL", Period: "CAREER", Limit: 2,
 		Cursor: &app.RankingCursor{SnapshotID: testSnapshotID, AfterRank: 4}}
 	self := rankingSelfPath(query, "raw-cursor-value")
-	parsed, err := url.Parse(self)
-	if err != nil {
-		t.Fatalf("parse self: %v", err)
-	}
+	parsed := parsePageLink(t, self)
 	if got := parsed.Query().Get("cursor"); got != "raw-cursor-value" {
 		t.Fatalf("self cursor = %q, want the request cursor", got)
 	}

@@ -9,37 +9,24 @@ package http
 import (
 	"context"
 
+	privateapi "jufe-algo/api/gen/go/private"
 	contentapp "jufe-algo/internal/content/app"
+	"jufe-algo/internal/platform/authz"
+	"jufe-algo/internal/platform/clock"
 	"jufe-algo/internal/platform/httpkit"
-	"jufe-algo/internal/platform/problem"
 )
-
-// SessionReader is the narrow session seam (implemented by *session.Manager).
-type SessionReader interface {
-	UserID(ctx context.Context) string
-}
 
 // PrivateHandler implements the CNT operations of the generated private
 // StrictServerInterface. cmd/server embeds it next to the other domain handlers
 // (each domain only implements its own operation subset).
 type PrivateHandler struct {
-	sessions SessionReader
-	service  *contentapp.Service
-	clock    contentapp.Clock
+	service *contentapp.Service
+	clock   clock.Clock
 }
 
 // NewPrivateHandler wires the CNT private handler.
-func NewPrivateHandler(sessions SessionReader, service *contentapp.Service, clk contentapp.Clock) *PrivateHandler {
-	return &PrivateHandler{sessions: sessions, service: service, clock: clk}
-}
-
-// actor resolves the authenticated caller (401 when anonymous or deleted).
-func (h *PrivateHandler) actor(ctx context.Context) (contentapp.Actor, error) {
-	userID := h.sessions.UserID(ctx)
-	if userID == "" {
-		return contentapp.Actor{}, problem.ErrUnauthenticated("请先登录。")
-	}
-	return h.service.Identify(ctx, userID)
+func NewPrivateHandler(service *contentapp.Service, clk clock.Clock) *PrivateHandler {
+	return &PrivateHandler{service: service, clock: clk}
 }
 
 // mapError translates CNT rule failures; authz/infra errors pass through.
@@ -52,10 +39,24 @@ func (h *PrivateHandler) limit(raw *int) (int, error) {
 	return httpkit.DefaultLimits().ResolveOptional(raw)
 }
 
-// currentCursor dereferences an optional opaque cursor.
-func currentCursor(raw *string) string {
-	if raw == nil {
-		return ""
+// Unread badge counters (GET /api/content/unread-counts).
+//
+// The message center (broadcasts) is retired: its three operations are not in
+// the contract, so this file is the only CNT handler left with a broadcast-shaped
+// response. The broadcasts counter keeps reporting legacy delivery rows (the count
+// SQL and service are retained); nothing creates new ones.
+
+// GetContentUnreadCounts implements GET /api/content/unread-counts.
+func (h *PrivateHandler) GetContentUnreadCounts(ctx context.Context, _ privateapi.GetContentUnreadCountsRequestObject) (privateapi.GetContentUnreadCountsResponseObject, error) {
+	actor, err := authz.FromContext(ctx)
+	if err != nil {
+		return nil, err
 	}
-	return *raw
+	counts, err := h.service.UnreadCounts(ctx, actor)
+	if err != nil {
+		return nil, mapError(err)
+	}
+	return privateapi.GetContentUnreadCounts200JSONResponse(privateapi.ContentUnreadCounts{
+		Messages: counts.Messages, Broadcasts: counts.Broadcasts, Total: counts.Total,
+	}), nil
 }

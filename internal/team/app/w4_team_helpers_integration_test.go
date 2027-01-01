@@ -2,12 +2,12 @@
 
 package app_test
 
-// W4 独立测试（C1）· TEAM 域真 PG 测试基座。
+// TEAM 域真 PG 测试基座。
 //
 // 真 PostgreSQL（testutil 一次性库 + 整条迁移链，含 00005 视图）+ 真 team 仓储 +
 // 真事务行锁。时间用 clock.Fixed；不 sleep；并发用 WaitGroup + channel gate。
 //
-// 规范条款见 06 W4 段 / 《团队》。
+// 规范条款见 《团队》。
 
 import (
 	"context"
@@ -32,17 +32,6 @@ import (
 	teamdb "jufe-algo/internal/team/internal/repo/db"
 	"jufe-algo/test/testutil"
 )
-
-// teamIDs adapts platform/ids to TEAM's IDGenerator port.
-type teamIDs struct{ gen *ids.Generator }
-
-func (a teamIDs) NewID() (string, error) {
-	id, err := a.gen.New()
-	if err != nil {
-		return "", err
-	}
-	return id.String(), nil
-}
 
 // teamStack is one isolated database + wired TEAM use cases.
 type teamStack struct {
@@ -80,7 +69,7 @@ func newTeamStack(t *testing.T, now time.Time) *teamStack {
 	applications := teamrepo.NewApplicationRepo(src)
 	service := teamapp.NewService(teamapp.Deps{
 		Teams: teams, Members: members, Applications: applications,
-		Tx: database, Clock: clk, IDs: teamIDs{gen: generator}, Logger: logger,
+		Tx: database, Clock: clk, IDs: generator, Logger: logger,
 	})
 	return &teamStack{
 		DB: database, Pool: database.Pool(),
@@ -92,14 +81,14 @@ func newTeamStack(t *testing.T, now time.Time) *teamStack {
 	}
 }
 
-func teamActor(userID string, role authz.Role, name string) teamapp.Actor {
-	return teamapp.Actor{Principal: authz.Principal{UserID: userID, Role: role}, Name: name}
+func teamActor(userID string, role authz.Role, name string) authz.Principal {
+	return authz.Principal{UserID: userID, Role: role, Name: name}
 }
 
 func teamNewUserID() string { return uuid.NewString() }
 
 // createTeam creates one team through the use case and returns its id.
-func (s *teamStack) createTeam(t *testing.T, actor teamapp.Actor, name string) string {
+func (s *teamStack) createTeam(t *testing.T, actor authz.Principal, name string) string {
 	t.Helper()
 	team, err := s.Service.CreateTeam(context.Background(), actor, teamapp.CreateTeamInput{Name: name})
 	if err != nil {

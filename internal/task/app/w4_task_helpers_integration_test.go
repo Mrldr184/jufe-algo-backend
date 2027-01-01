@@ -2,14 +2,14 @@
 
 package app_test
 
-// W4 独立测试（C1）· TASK 域真 PG 测试基座。
+// TASK 域真 PG 测试基座。
 //
 // 组合：真 PostgreSQL（testutil 一次性库 + 整条迁移链，含 00005 视图）+ 真 task 仓储 +
 // 真 OJD JudgeSource（internal/ojdata.Module.TaskJudge，走生产 SQL）+
 // 内存 ORG/TEAM/IAM 目录（班级/团队成员可随时改动，用来验证「归档后只读快照」）。
 // 时间统一用 clock.Fixed，禁止 sleep。
 //
-// 规范条款见 06 W4 段 / 《任务》。
+// 规范条款见 《任务》。
 
 import (
 	"context"
@@ -156,17 +156,6 @@ func (d *fakeDirectory) addUser(userID, name, role, status string) {
 	d.users[userID] = taskapp.User{ID: userID, Username: "u_" + name, Name: name, Role: role, Status: status}
 }
 
-// taskIDs adapts platform/ids to TASK's IDGenerator port.
-type taskIDs struct{ gen *ids.Generator }
-
-func (a taskIDs) New() (string, error) {
-	id, err := a.gen.New()
-	if err != nil {
-		return "", err
-	}
-	return id.String(), nil
-}
-
 // taskStack is one isolated database + wired TASK use cases.
 type taskStack struct {
 	DB      *db.DB
@@ -196,7 +185,7 @@ func newTaskStack(t *testing.T, now time.Time) *taskStack {
 	generator := ids.New(clk)
 	org := newFakeDirectory()
 	module := ojdata.New(ojdata.Deps{
-		Pool: database.Pool(), Clock: clk, IDs: generator, TxRunner: database, Logger: logger,
+		Pool: database.Pool(), Clock: clk, IDs: generator, Tx: database, Logger: logger,
 	})
 	// db.Querier is method-valued; sqlc's DBTX is the same method set but a
 	// different named interface, so adapt through one closure.
@@ -215,14 +204,14 @@ func newTaskStack(t *testing.T, now time.Time) *taskStack {
 		StudentIDs: org,
 		Tx:         database,
 		Clock:      clk,
-		IDs:        taskIDs{gen: generator},
+		IDs:        generator,
 		Logger:     logger,
 	})
 	return &taskStack{DB: database, Pool: database.Pool(), Org: org, Service: service, Clock: clk, OJD: module}
 }
 
-func w4Actor(userID string, role authz.Role, name string) taskapp.Actor {
-	return taskapp.Actor{ID: userID, Name: name, Role: role}
+func w4Actor(userID string, role authz.Role, name string) authz.Principal {
+	return authz.Principal{UserID: userID, Name: name, Role: role}
 }
 
 func w4NewUserID() string { return uuid.NewString() }

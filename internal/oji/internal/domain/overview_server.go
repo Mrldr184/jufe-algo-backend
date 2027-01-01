@@ -1,6 +1,6 @@
 package domain
 
-// SERVER-channel sync/failure projection (S0-S7, 《用户与登录》).
+// SERVER-channel sync/failure projection (《用户与登录》).
 
 import "time"
 
@@ -52,7 +52,7 @@ func serverLastFinished(state *SyncStateSummary, job *SyncJobSummary) *time.Time
 	return nil
 }
 
-// serverSyncOutcome applies S0-S7 in order. sync_states.status only records IDLE/RUNNING,
+// serverSyncOutcome applies the precedence rules in order. sync_states.status only records IDLE/RUNNING,
 // so a failure is inferred from last_error and the latest platform-scoped job.
 func serverSyncOutcome(state *SyncStateSummary, job *SyncJobSummary, lastSuccess *time.Time) (string, *string, *string) {
 	if state != nil && (state.Status == OverviewSyncQueued || state.Status == OverviewSyncRunning) {

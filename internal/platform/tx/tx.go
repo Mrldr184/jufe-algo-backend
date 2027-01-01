@@ -154,3 +154,10 @@ func stateFrom(ctx context.Context) (*state, bool) {
 	}
 	return st, true
 }
+
+// Runner is the single transaction seam shared by every domain use case. It is
+// satisfied by *Manager and by *db.DB; tests inject a fake that runs or fails the
+// callback without PostgreSQL.
+type Runner interface {
+	WithTx(ctx context.Context, fn func(context.Context) error) error
+}

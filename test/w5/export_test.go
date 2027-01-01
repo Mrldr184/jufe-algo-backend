@@ -1,17 +1,14 @@
 package w5_test
 
-// 导出域（EXP）独立测试：从 《导出》、《数据长什么样》 与 private.yaml 的
+// 导出域（EXP）：从 《导出》、《数据长什么样》 与 private.yaml 的
 // export-jobs 段推导。覆盖异步 202/幂等键重放与冲突/进行中与限流、CSV 字节
 // 契约与隐私红线、CLASS ZIP 结构、下载 409/410/404 与审计三态。
 
 import (
-	"archive/zip"
 	"bytes"
 	"context"
 	"encoding/json"
-	"io"
 	"net/http"
-	"net/url"
 	"strconv"
 	"strings"
 	"testing"
@@ -296,42 +293,18 @@ func TestExportClassZip(t *testing.T) {
 	requireHeader(t, file, "Content-Type", "application/zip")
 	requireHeader(t, file, "Cache-Control", "no-store")
 	requireHeader(t, file, "X-Content-Type-Options", "nosniff")
-	disposition := file.Header.Get("Content-Disposition")
-	marker := "filename*=UTF-8''"
-	index := strings.Index(disposition, marker)
-	if index < 0 {
-		t.Fatalf("Content-Disposition = %q, want RFC 5987 filename*", disposition)
-	}
-	decoded, err := url.PathUnescape(disposition[index+len(marker):])
-	if err != nil {
-		t.Fatalf("decode filename*: %v", err)
-	}
+	decoded := decodeFilenameStar(t, file.Header.Get("Content-Disposition"))
 	if !strings.Contains(decoded, "软件2201班-历史做题记录-") || !strings.HasSuffix(decoded, ".zip") {
 		t.Fatalf("ZIP filename = %q, want 班级名-历史做题记录-YYYYMMDD.zip", decoded)
 	}
 
-	reader, err := zip.NewReader(bytes.NewReader(file.Body), int64(len(file.Body)))
-	if err != nil {
-		t.Fatalf("open zip: %v", err)
+	rawContents := downloadZip(t, s, admin, jobID)
+	if len(rawContents) != 3 {
+		t.Fatalf("zip entries = %d, want exactly 3 member files", len(rawContents))
 	}
-	if len(reader.File) != 3 {
-		t.Fatalf("zip entries = %d, want exactly 3 member files", len(reader.File))
-	}
-	contents := make(map[string]string, len(reader.File))
-	for _, entry := range reader.File {
-		if entry.FileInfo().IsDir() || strings.HasSuffix(entry.Name, "/") || strings.Contains(entry.Name, "/") {
-			t.Fatalf("zip entry %q is a directory/nested entry, want flat single files", entry.Name)
-		}
-		opened, openErr := entry.Open()
-		if openErr != nil {
-			t.Fatalf("open zip entry %q: %v", entry.Name, openErr)
-		}
-		raw, readErr := io.ReadAll(opened)
-		_ = opened.Close()
-		if readErr != nil {
-			t.Fatalf("read zip entry %q: %v", entry.Name, readErr)
-		}
-		contents[entry.Name] = string(raw)
+	contents := make(map[string]string, len(rawContents))
+	for name, raw := range rawContents {
+		contents[name] = string(raw)
 	}
 
 	expectedHeader := exportCSVHeader + "\n"
@@ -463,7 +436,7 @@ func TestExportAuditTriad(t *testing.T) {
 	requireManagementAudit(t, s.singleOperationLog(t, "export.job.create", jobID),
 		"export.job.create", student, "审计学生", "STUDENT", createResp.RequestID,
 		"jobId", "targetType", "format", "idempotentReplay")
-	// W5-R10(g)：同 key 第二次创建命中幂等层 → 同一作业，且审计说真话（detail
+	// 同 key 第二次创建命中幂等层 → 同一作业，且审计说真话（detail
 	// idempotentReplay=true）；第一次创建必须是 false，不能被一起写成 true。
 	replayResp, replayedJob := createExportJob(t, s, student,
 		map[string]any{"target_type": "USER", "format": "CSV"}, "audit-key-0001")
@@ -525,7 +498,7 @@ func TestExportAuditTriad(t *testing.T) {
 	requireProblem(t, s.get(t, filePath(failJobID), admin), http.StatusConflict, "FAILED_PRECONDITION")
 }
 
-// TestExportStaleJobReclaim covers 《导出》 / W5-R10(c): a worker that dies
+// TestExportStaleJobReclaim covers 《导出》: a worker that dies
 // leaves its row non-terminal, which keeps the "one in-flight job per user" latch
 // closed forever. The hourly sweep must reclaim such a job as FAILED with
 // error_code=TIMEOUT, audit it once, and free the requester to export again.
@@ -573,7 +546,7 @@ func TestExportStaleJobReclaim(t *testing.T) {
 	if detail := decodeAuditDetail(t, reclaimLog); detail["errorCode"] != "TIMEOUT" || detail["jobId"] != jobID {
 		t.Fatalf("reclaim audit detail = %v, want errorCode=TIMEOUT jobId=%s", detail, jobID)
 	}
-	// 门闩解除：同一用户可再建导出（之前是永久 409 FAILED_PRECONDITION）。
+	// 过期回收后同一用户可再建导出（释放活跃唯一键）。
 	_, next := createExportJob(t, s, student, payload, "stale-key-0002")
 	if next["id"] == jobID {
 		t.Fatalf("second export reused the reclaimed job %s", jobID)
@@ -598,13 +571,4 @@ func decodeAuditDetail(t *testing.T, row operationLogRow) map[string]any {
 		t.Fatalf("decode audit detail: %v (%s)", err, row.Detail)
 	}
 	return detail
-}
-
-// mapKeys returns the keys of a map for failure messages.
-func mapKeys(values map[string]string) []string {
-	keys := make([]string, 0, len(values))
-	for key := range values {
-		keys = append(keys, key)
-	}
-	return keys
 }

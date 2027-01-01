@@ -3,12 +3,12 @@ package main
 // serve subcommand: composition root, router wiring and graceful shutdown.
 //
 // Construction order (《代码怎么组织》 / 《本地跑起来》): config -> slog -> pgxpool -> domain graph
-// (IAM/ORG/TEAM/OJD/OJI/TASK/ADM, then the W5 CUL/CNT/EXP attach) -> River ->
+// (IAM/ORG/TEAM/OJD/OJI/TASK/ADM, then the CUL/CNT/EXP attach) -> River ->
 // router -> HTTP server.
 // Shutdown order: HTTP Shutdown(<=10s) -> River.Stop(<=15s, hard stop on timeout)
 // -> cancel the River parent ctx -> deferred pgxpool.Close.
 //
-// River MUST NOT inherit the signal ctx (W7-R46): canceling it at SIGTERM aborts the
+// River MUST NOT inherit the signal ctx: canceling it at SIGTERM aborts the
 // maintenance services' in-flight transactions ("maintenance.PeriodicJobEnqueuer:
 // Error starting transaction error=context canceled" — PeriodicJobEnqueuer's
 // staggered start is a CancellableSleep, so an early signal goes straight into its
@@ -29,6 +29,7 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"jufe-algo/internal/adm/seed"
+	"jufe-algo/internal/oji"
 	"jufe-algo/internal/platform/clock"
 	"jufe-algo/internal/platform/config"
 	"jufe-algo/internal/platform/db"
@@ -66,10 +67,10 @@ func runServe() error {
 	startMetricsSampler(ctx, pool, metricsRegistry, logger)
 
 	// Domains are built before the River client because OJI's sync-job use case is a
-	// River worker (it must exist when the worker set is assembled). The W5 domains are
+	// River worker (it must exist when the worker set is assembled). The domains are
 	// attached next: CUL/CNT/EXP need config plus IAM's late-bound deletion hooks.
 	modules := newDomains(database, logger, sessions)
-	if err := attachW5Domains(cfg, database, logger, sessions, modules); err != nil {
+	if err := attachW5Domains(cfg, database, logger, modules); err != nil {
 		return err
 	}
 	startCultureAssetGC(ctx, cfg, modules)
@@ -103,7 +104,7 @@ func runServe() error {
 //     the rate-limit sweeper follow it — they must stop the moment the signal lands.
 //   - riverCtx: an independent child of context.Background(). River's maintenance
 //     services and workers keep it until River.Stop returns, so an in-flight periodic
-//     INSERT / job is never canceled mid-transaction (W7-R46) and SoftStopTimeout
+//     INSERT / job is never canceled mid-transaction and SoftStopTimeout
 //     really applies. cancelRiver is called after stopRiver (runServe), never before.
 func serveContexts() (ctx context.Context, stop func(), riverCtx context.Context, cancelRiver func()) {
 	ctx, stop = signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -146,25 +147,28 @@ func newRouter(ctx context.Context, cfg config.Config, database *db.DB, logger *
 	registry *metrics.Metrics, sessions *session.Manager, modules *domainModules) http.Handler {
 	pool := database.Pool()
 	health := httpapi.HealthHandler(healthDeps(pool))
+	// IAM's reader is both the session_version reader and the principal source: the
+	// account row is the single truth for "is this session still valid" and "who is
+	// calling" (《用户与登录》).
+	reader := modules.iam.Reader
 	deps := newRouterDeps(
 		// The protocol gate wraps the public handler (path-scoped to /api/plugin/), so a
 		// stale userscript is rejected before auth/business and without touching the DB.
-		pluginProtocolGate(newPublicHandler(publicHandlers{
+		oji.PluginProtocolGate(newPublicHandler(publicHandlers{
 			PublicHandler:         modules.iam.Public,
 			PublicOJIEventHandler: modules.oji.PublicOJIEventHandler,
 		}, logger)),
 		newPrivateTree(modules, logger),
-		health, sessions, modules.iam.Reader, logger, registry)
+		health, sessions, reader, reader, logger, registry)
 	return httpapi.NewRouterPlatform(deps)
 }
 
 // newRouterDeps assembles the router dependencies.
 //
-// Kept as its own function so a cmd/server test can exercise the REAL composition.
-// The earlier session_version gap survived because the regression test rebuilt a
-// middleware chain by hand: that copy had the check, the binary did not.
+// Kept as its own function so a cmd/server test can exercise the REAL composition;
+// a hand-rebuilt middleware chain can drift from the assembled binary.
 func newRouterDeps(public, private http.Handler, health http.HandlerFunc,
-	sessions *session.Manager, versions session.VersionReader,
+	sessions *session.Manager, versions session.VersionReader, principals httpapi.PrincipalSource,
 	logger *slog.Logger, registry *metrics.Metrics) httpapi.RouterDeps {
 	return httpapi.RouterDeps{
 		Public:   public,
@@ -174,15 +178,20 @@ func newRouterDeps(public, private http.Handler, health http.HandlerFunc,
 		// Required: every private request compares the session copy with the database
 		// (《用户与登录》). NewRouterPlatform refuses to build without it.
 		Versions: versions,
-		Logger:   logger,
-		Metrics:  registry,
-		Clock:    clock.System{},
+		// Required: every private handler learns who is calling from the principal the
+		// router resolves once per request. IAM's reader is the single source.
+		Principals: principals,
+		Logger:     logger,
+		Metrics:    registry,
+		Clock:      clock.System{},
 	}
 }
 
 // newPrivateTree merges every domain private handler and wraps them with the
-// forced-password-change gateway. A missing embed shows up as a 503 at request time,
-// so TestHandlerWiringComplete and scripts/check-handler-wiring.py lock this list.
+// IAM-owned guards: the forced-password-change gateway around the merged tree, the
+// strict PATCH /api/users guard inside it. A missing embed shows up as a 503 at
+// request time, so TestHandlerWiringComplete and scripts/check-handler-wiring.py lock
+// this list.
 func newPrivateTree(modules *domainModules, logger *slog.Logger) http.Handler {
 	merged := newPrivateHandler(privateHandlers{
 		PrivateHandler:           modules.iam.Private,
@@ -202,7 +211,7 @@ func newPrivateTree(modules *domainModules, logger *slog.Logger) http.Handler {
 		PrivateExportHandler:     modules.export.Private,
 		PrivateADMHandler:        modules.adm.Private,
 	}, logger)
-	return forcePasswordChange(merged, modules.iam.Private, logger)
+	return modules.iam.Private.ForcePasswordChange(modules.iam.Private.StrictUserPatch(merged), logger)
 }
 
 // runMetrics runs the loopback-only metrics listener until shutdown.
@@ -213,7 +222,7 @@ func runMetrics(ctx context.Context, server *metrics.Server, logger *slog.Logger
 }
 
 // requireAdmin enforces "serve never creates accounts": startup fails fast with
-// a seed hint when no ADMIN row exists (《用户与登录》 / W2-08).
+// a seed hint when no ADMIN row exists (《用户与登录》).
 func requireAdmin(ctx context.Context, pool *pgxpool.Pool) error {
 	hasAdmin, err := seed.HasAdmin(ctx, pool)
 	if err != nil {

@@ -12,21 +12,24 @@ import (
 	privateapi "jufe-algo/api/gen/go/private"
 	cultureapp "jufe-algo/internal/culture/app"
 	"jufe-algo/internal/platform/problem"
+
+	"jufe-algo/internal/platform/authz"
+	"jufe-algo/internal/platform/httpkit"
 )
 
 // GetCultureAssets implements GET /api/culture/assets (the caller's own uploads).
 func (h *PrivateHandler) GetCultureAssets(ctx context.Context, request privateapi.GetCultureAssetsRequestObject) (privateapi.GetCultureAssetsResponseObject, error) {
-	actor, err := h.actor(ctx)
+	actor, err := authz.FromContext(ctx)
 	if err != nil {
 		return nil, err
 	}
-	limit, err := paginationLimit(request.Params.Limit)
+	limit, err := httpkit.DefaultLimits().ResolveOptionalDetail(request.Params.Limit, "limit 必须在 1..100。")
 	if err != nil {
 		return nil, err
 	}
 	var beforeID string
 	var beforeCreatedAt *time.Time
-	cursorParam := stringOrEmpty(request.Params.Cursor)
+	cursorParam := httpkit.StrOr(request.Params.Cursor)
 	if cursorParam != "" {
 		cursor, decodeErr := decodeCreatedCursor(cursorParam)
 		if decodeErr != nil {
@@ -58,12 +61,12 @@ func (h *PrivateHandler) GetCultureAssets(ctx context.Context, request privateap
 
 // PostCultureAsset implements POST /api/culture/assets (multipart field "file").
 func (h *PrivateHandler) PostCultureAsset(ctx context.Context, request privateapi.PostCultureAssetRequestObject) (privateapi.PostCultureAssetResponseObject, error) {
-	actor, err := h.actor(ctx)
+	actor, err := authz.FromContext(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if request.Body == nil {
-		return nil, problem.ErrInvalid("请求体缺失。")
+	if err := httpkit.RequireBody(request.Body); err != nil {
+		return nil, err
 	}
 	part, err := readImagePart(request.Body)
 	if err != nil {
@@ -85,7 +88,7 @@ func (h *PrivateHandler) PostCultureAsset(ctx context.Context, request privateap
 func (h *PrivateHandler) GetCultureAsset(ctx context.Context, request privateapi.GetCultureAssetRequestObject) (privateapi.GetCultureAssetResponseObject, error) {
 	// 《文化与公告》: the asset bytes require a session; any logged-in role may read
 	// (the contract exposes other users' assets by id to authenticated users).
-	if _, err := h.actor(ctx); err != nil {
+	if _, err := authz.FromContext(ctx); err != nil {
 		return nil, err
 	}
 	content, err := h.service.GetAssetContent(ctx, request.Id.String())

@@ -2,7 +2,7 @@
 
 package repo_test
 
-// 真实 PostgreSQL 集成测试（W3-A2 / 《数据从哪里来》）：
+// 真实 PostgreSQL 集成测试（《数据从哪里来》）：
 //   · 并发创建不产生第二行（部分唯一索引）
 //   · CAS 不重复推进/不回退
 //   · 业务表 + 入队同事务：入队失败则业务表不留痕
@@ -33,7 +33,8 @@ import (
 // clock/ids fakes keep the integration test deterministic without extra deps.
 type fixedClock struct{ now time.Time }
 
-func (c fixedClock) Now() time.Time { return c.now }
+func (c fixedClock) Now() time.Time                  { return c.now }
+func (c fixedClock) Since(t time.Time) time.Duration { return c.Now().Sub(t) }
 
 type seqIDs struct{ mu sync.Mutex }
 

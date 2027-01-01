@@ -4,12 +4,15 @@ package http
 // cursor 可从 next URL 原样请求，limit 校验按契约返回 400。
 
 import (
-	"net/url"
 	"testing"
 	"time"
 
+	"github.com/google/uuid"
+	openapi_types "github.com/oapi-codegen/runtime/types"
+
 	privateapi "jufe-algo/api/gen/go/private"
 	"jufe-algo/internal/ojdata/app"
+	"jufe-algo/internal/platform/httpkit"
 	"jufe-algo/internal/platform/problem"
 )
 
@@ -20,10 +23,7 @@ func TestSubmissionPageURLPreservesFilters(t *testing.T) {
 		UserID: "u1", Platform: "CODEFORCES", Verdict: "AC", ContestID: "c-42",
 		From: &from, To: &to, Limit: 7,
 	}
-	parsed, err := url.Parse(submissionPageURL(query, "opaque-cursor"))
-	if err != nil {
-		t.Fatalf("parse page URL: %v", err)
-	}
+	parsed := parsePageLink(t, submissionPageURL(query, "opaque-cursor"))
 	if parsed.Path != "/api/submissions" {
 		t.Fatalf("path = %q, want /api/submissions", parsed.Path)
 	}
@@ -51,10 +51,7 @@ func TestSubmissionNextLinkCarriesFiltersAndCursor(t *testing.T) {
 	if link == nil {
 		t.Fatal("next link = nil")
 	}
-	parsed, err := url.Parse(*link)
-	if err != nil {
-		t.Fatalf("parse next link: %v", err)
-	}
+	parsed := parsePageLink(t, *link)
 	values := parsed.Query()
 	if values.Get("platform") != "CODEFORCES" || values.Get("verdict") != "AC" ||
 		values.Get("user_id") != "u1" || values.Get("limit") != "2" {
@@ -86,5 +83,44 @@ func TestSubmissionQueryLimitValidation(t *testing.T) {
 	query, err = submissionQuery(principal, privateapi.GetSubmissionsParams{Limit: &limit}, time.Now())
 	if err != nil || query.Limit != 5 {
 		t.Fatalf("limit = %d (%v), want 5", query.Limit, err)
+	}
+}
+
+func TestSubmissionQueryMapsFiltersAndCursor(t *testing.T) {
+	now := time.Date(2026, 12, 10, 12, 0, 0, 0, time.UTC)
+	from := now.Add(-24 * time.Hour)
+	to := now
+	userID := openapi_types.UUID(uuid.MustParse("0192f0c4-7a3b-7c4d-8e9f-000000000001"))
+	platform := privateapi.Platform("codeforces")
+	verdict := privateapi.Verdict("ac")
+	contestID := "c-42"
+	limit := 5
+	cursorRaw, err := httpkit.EncodeCursor(now.Add(-time.Minute).Format(time.RFC3339Nano)+"|sub-1", now.Add(time.Hour))
+	if err != nil {
+		t.Fatalf("encode cursor: %v", err)
+	}
+	query, err := submissionQuery(app.Principal{UserID: "viewer", Role: "STUDENT"}, privateapi.GetSubmissionsParams{
+		Limit: &limit, Cursor: &cursorRaw, UserId: &userID, Platform: &platform,
+		Verdict: &verdict, ContestId: &contestID, From: &from, To: &to,
+	}, now)
+	if err != nil {
+		t.Fatalf("submissionQuery: %v", err)
+	}
+	if query.UserID != userID.String() || query.Platform != "CODEFORCES" || query.Verdict != "ac" ||
+		query.ContestID != contestID || query.Limit != limit || query.CursorID != "sub-1" ||
+		query.CursorAt == nil || query.From == nil || query.To == nil {
+		t.Fatalf("query = %+v, want all filters and decoded cursor", query)
+	}
+	if !query.From.Equal(from) || !query.To.Equal(to) || !query.CursorAt.Equal(now.Add(-time.Minute)) {
+		t.Fatalf("query times = %+v", query)
+	}
+
+	badCursor, err := httpkit.EncodeCursor("no-separator", now.Add(time.Hour))
+	if err != nil {
+		t.Fatalf("encode bad cursor: %v", err)
+	}
+	_, err = submissionQuery(app.Principal{UserID: "viewer"}, privateapi.GetSubmissionsParams{Cursor: &badCursor}, now)
+	if payload := problem.FromError(err); payload.Status != 400 || payload.Code != problem.InvalidArgument {
+		t.Fatalf("malformed cursor error = %d/%s, want 400/INVALID_ARGUMENT", payload.Status, payload.Code)
 	}
 }

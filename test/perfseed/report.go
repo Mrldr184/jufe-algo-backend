@@ -116,7 +116,7 @@ func renderBaseline(r *Report) string {
 	return b.String()
 }
 
-// renderConclusion is the W4-06 evidence summary derived from the measured run.
+// renderConclusion is the evidence summary derived from the measured run.
 func renderConclusion(r *Report) string {
 	solvedBatch := lookupLatency(r, "SolvedKeys / 500-user batch")
 	countBatch := lookupLatency(r, "CountDistinctACInWindow / 500-user batch")

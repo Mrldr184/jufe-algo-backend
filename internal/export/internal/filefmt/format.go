@@ -114,3 +114,18 @@ func needsQuote(value string, sep byte) bool {
 	// TSV 没有规范要求转义裸引号，只有 CSV 的 RFC 4180 要求。
 	return sep == ',' && strings.ContainsRune(value, '"')
 }
+
+// SanitizeCell 防 CSV/TSV 公式注入：忽略前导空格/Tab/CR/LF 后，若首字符是 = + - @，
+// 就在原始值前加单引号。保留原始值（包括前导空白），避免吞掉用户正文。
+func SanitizeCell(value string) string {
+	trimmed := strings.TrimLeft(value, " \t\r\n")
+	if trimmed == "" {
+		return value
+	}
+	switch trimmed[0] {
+	case '=', '+', '-', '@':
+		return "'" + value
+	default:
+		return value
+	}
+}

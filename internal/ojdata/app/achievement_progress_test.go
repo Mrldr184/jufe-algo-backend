@@ -68,7 +68,7 @@ func progressOf(t *testing.T, inputs progressInputs) map[string]int {
 	return progress
 }
 
-// TestAchievementProgressReportsCurrentValue 覆盖 P0 的主诉：做过 N 题、未达阈值时
+// TestAchievementProgressReportsCurrentValue 覆盖读时进度：做过 N 题、未达阈值时
 // 该成就的进度必须是 N，而不是 0。
 func TestAchievementProgressReportsCurrentValue(t *testing.T) {
 	progress := progressOf(t, solvedOnOnePlatform(37))

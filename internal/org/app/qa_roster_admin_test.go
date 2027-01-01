@@ -1,6 +1,6 @@
 package app
 
-// 独立验证（t5）· 名单管理用例编排（《班级与名单》 / A 包 spec 01a）。
+// 名单管理用例编排（《班级与名单》）。
 //
 // 只通过导出的 app API 与内存端口观察行为，不复用实现者的断言：
 //   - 清空 DETACH / DELETE_ROWS 的计数与 org.students / org.memberships 实际后果；

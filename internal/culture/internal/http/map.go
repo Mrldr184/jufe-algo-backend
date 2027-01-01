@@ -12,6 +12,7 @@ import (
 	privateapi "jufe-algo/api/gen/go/private"
 	cultureapp "jufe-algo/internal/culture/app"
 	"jufe-algo/internal/culture/internal/domain"
+	"jufe-algo/internal/platform/httpkit"
 )
 
 // toArticleListItem maps the list projection (content_md intentionally absent).
@@ -21,10 +22,10 @@ func toArticleListItem(article domain.Article) privateapi.CultureArticleListItem
 		tags = []string{}
 	}
 	return privateapi.CultureArticleListItem{
-		Id: mustUUID(article.ID), Category: privateapi.CultureArticleCategory(article.Category),
+		Id: httpkit.MustUUID(article.ID), Category: privateapi.CultureArticleCategory(article.Category),
 		Status: privateapi.CultureArticleStatus(article.Status), Title: article.Title,
 		Summary: article.Summary, CoverAssetId: toUUIDPtr(article.CoverAssetID),
-		AuthorId: mustUUID(article.AuthorID), AuthorName: article.AuthorName,
+		AuthorId: httpkit.MustUUID(article.AuthorID), AuthorName: article.AuthorName,
 		Pinned: article.Pinned, PublishedAt: article.PublishedAt,
 		RejectReason: article.RejectReason, ViewCount: article.ViewCount,
 		LikeCount: article.LikeCount, FavoriteCount: article.FavoriteCount,
@@ -40,11 +41,11 @@ func toArticleDetail(detail cultureapp.ArticleDetail) privateapi.CultureArticleD
 		tags = []string{}
 	}
 	return privateapi.CultureArticleDetail{
-		Id: mustUUID(article.ID), Category: privateapi.CultureArticleCategory(article.Category),
+		Id: httpkit.MustUUID(article.ID), Category: privateapi.CultureArticleCategory(article.Category),
 		Status: privateapi.CultureArticleStatus(article.Status), Title: article.Title,
 		Summary: article.Summary, ContentMd: article.ContentMD,
 		CoverAssetId: toUUIDPtr(article.CoverAssetID),
-		AuthorId:     mustUUID(article.AuthorID), AuthorName: article.AuthorName,
+		AuthorId:     httpkit.MustUUID(article.AuthorID), AuthorName: article.AuthorName,
 		Pinned: article.Pinned, PublishedAt: article.PublishedAt,
 		RejectReason: article.RejectReason, ViewCount: article.ViewCount,
 		LikeCount: article.LikeCount, FavoriteCount: article.FavoriteCount,
@@ -54,9 +55,9 @@ func toArticleDetail(detail cultureapp.ArticleDetail) privateapi.CultureArticleD
 }
 
 // toAsset maps the metadata projection (never the stored name/path).
-func toAsset(asset domain.Asset) privateapi.CultureAsset {
+func toAsset(asset cultureapp.Asset) privateapi.CultureAsset {
 	return privateapi.CultureAsset{
-		Id: mustUUID(asset.ID), UploaderId: mustUUID(asset.UploaderID),
+		Id: httpkit.MustUUID(asset.ID), UploaderId: httpkit.MustUUID(asset.UploaderID),
 		Mime: privateapi.CultureAssetMime(asset.MIME), OriginalName: asset.OriginalName,
 		SizeBytes: asset.SizeBytes, CreatedAt: asset.CreatedAt,
 	}
@@ -67,30 +68,21 @@ func toHonor(view cultureapp.HonorView) privateapi.CultureHonor {
 	honor := view.Honor
 	memberIDs := make([]openapi_types.UUID, 0, len(honor.MemberUserIDs))
 	for _, id := range honor.MemberUserIDs {
-		memberIDs = append(memberIDs, mustUUID(id))
+		memberIDs = append(memberIDs, httpkit.MustUUID(id))
 	}
 	members := make([]privateapi.CultureHonorMember, 0, len(view.Members))
 	for _, member := range view.Members {
 		members = append(members, privateapi.CultureHonorMember{
-			UserId: mustUUID(member.UserID), Name: member.Name,
+			UserId: httpkit.MustUUID(member.UserID), Name: member.Name,
 		})
 	}
 	return privateapi.CultureHonor{
-		Id: mustUUID(honor.ID), ContestName: honor.ContestName, AwardLevel: honor.AwardLevel,
+		Id: httpkit.MustUUID(honor.ID), ContestName: honor.ContestName, AwardLevel: honor.AwardLevel,
 		MemberUserIds: memberIDs, Members: members, AwardedOn: toDatePtr(honor.AwardedOn),
 		CertificateAssetId: toUUIDPtr(honor.CertificateAssetID),
 		ArticleId:          toUUIDPtr(honor.ArticleID), Link: honor.Link,
-		CreatedBy: mustUUID(honor.CreatedBy), CreatedAt: honor.CreatedAt, UpdatedAt: honor.UpdatedAt,
+		CreatedBy: httpkit.MustUUID(honor.CreatedBy), CreatedAt: honor.CreatedAt, UpdatedAt: honor.UpdatedAt,
 	}
-}
-
-// mustUUID parses a stored id; invalid ids cannot come from the DB (uuid column).
-func mustUUID(value string) uuid.UUID {
-	parsed, err := uuid.Parse(value)
-	if err != nil {
-		return uuid.Nil
-	}
-	return parsed
 }
 
 // toUUIDPtr renders a nullable string id as the generated UUID pointer.

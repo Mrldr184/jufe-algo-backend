@@ -1,6 +1,6 @@
 package api_test
 
-// HTTP 会话辅助（task-48 新增；避免改动早期脚手架）。
+// HTTP 会话辅助。
 //
 // stack 只暴露 baseURL + 带 jar 的 client，这里补三件事：
 //   1. 取出当前 jar 里的会话 Cookie（用于"旧会话是否失效"这类断言）；
@@ -16,6 +16,8 @@ import (
 	"net/url"
 	"testing"
 	"time"
+
+	"jufe-algo/test/testutil"
 )
 
 // sessionCookie returns the jufe_sid cookie currently held by the client jar.
@@ -99,11 +101,81 @@ func (s *stack) sessionCSRF(t *testing.T) string {
 // jsonBody helper for requests that need a JSON body but no assertions.
 func jsonBody(t *testing.T, v any) io.Reader {
 	t.Helper()
-	raw, err := json.Marshal(v)
+	return bytes.NewReader(testutil.JSONBytes(t, v))
+}
+
+// doRequest sends one request on the stack client and reads the full body.
+func (s *stack) doRequest(t *testing.T, method, path string, body io.Reader, contentType, csrf string, headers map[string]string) (*http.Response, []byte) {
+	t.Helper()
+	req, err := http.NewRequest(method, s.baseURL+path, body)
 	if err != nil {
-		t.Fatalf("marshal body: %v", err)
+		t.Fatalf("build request %s %s: %v", method, path, err)
 	}
-	return bytes.NewReader(raw)
+	if contentType != "" {
+		req.Header.Set("Content-Type", contentType)
+	}
+	if csrf != "" {
+		req.Header.Set("X-CSRF-Token", csrf)
+	}
+	for name, value := range headers {
+		req.Header.Set(name, value)
+	}
+	resp, err := s.client.Do(req)
+	if err != nil {
+		t.Fatalf("%s %s: %v", method, path, err)
+	}
+	defer resp.Body.Close()
+	payload, err := io.ReadAll(resp.Body)
+	if err != nil {
+		t.Fatalf("read body %s %s: %v", method, path, err)
+	}
+	return resp, payload
+}
+
+// doWithHeaders sends a JSON request with optional extra headers.
+func (s *stack) doWithHeaders(t *testing.T, method, path string, body any, csrf string, headers map[string]string) (*http.Response, []byte) {
+	t.Helper()
+	var reader io.Reader
+	var contentType string
+	if body != nil {
+		reader = bytes.NewReader(testutil.JSONBytes(t, body))
+		contentType = "application/json"
+	}
+	return s.doRequest(t, method, path, reader, contentType, csrf, headers)
+}
+
+// requireStatus asserts an exact HTTP status.
+func requireStatus(t *testing.T, resp *http.Response, payload []byte, want int) {
+	t.Helper()
+	testutil.RequireStatus(t, testutil.Response{Status: resp.StatusCode, Header: resp.Header, Body: payload}, want)
+}
+
+// requireProblem asserts status + exact problem+json content type + code.
+func requireProblem(t *testing.T, resp *http.Response, payload []byte, wantStatus int, wantCode string) {
+	t.Helper()
+	testutil.RequireProblemExact(t, testutil.Response{Status: resp.StatusCode, Header: resp.Header, Body: payload}, wantStatus, wantCode)
+}
+
+// requireProblemCode is requireProblem with a failure label.
+func requireProblemCode(t *testing.T, resp *http.Response, payload []byte, wantStatus int, wantCode, what string) {
+	t.Helper()
+	testutil.RequireProblemLabeled(t, what, testutil.Response{Status: resp.StatusCode, Header: resp.Header, Body: payload}, wantStatus, wantCode)
+}
+
+// requireCount compares two integers with a label.
+func requireCount(t *testing.T, label string, got, want int) {
+	t.Helper()
+	if got != want {
+		t.Fatalf("%s = %d, want %d", label, got, want)
+	}
+}
+
+// requireText compares two strings with a label.
+func requireText(t *testing.T, label, got, want string) {
+	t.Helper()
+	if got != want {
+		t.Fatalf("%s = %q, want %q", label, got, want)
+	}
 }
 
 // loginAs authenticates an explicit username/password pair (login() is pinned to the
@@ -146,7 +218,7 @@ func (s *stack) unlockAdmin(t *testing.T) string {
 	}, csrf); resp.StatusCode != http.StatusNoContent {
 		t.Fatalf("unlock admin (change password): %d %s", resp.StatusCode, payload)
 	}
-	// 同一会话必须仍然可用（F-5 修复后的语义）。
+	// 同一会话必须仍然可用（本次会话保留）。
 	status, payload := currentSessionStatus(t, s)
 	if status != 200 {
 		t.Fatalf("current session after password change = %d, want 200 (本次会话保留); body=%s", status, payload)

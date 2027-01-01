@@ -19,16 +19,6 @@ const (
 	syncJobTestJobID  = "01a254d2-e24a-7ab7-8694-6ba00f83a002"
 )
 
-type stubSyncSessions struct{ userID string }
-
-func (s stubSyncSessions) UserID(context.Context) string { return s.userID }
-
-type stubSyncRoles struct{ principal authz.Principal }
-
-func (r stubSyncRoles) Principal(context.Context, string) (authz.Principal, error) {
-	return r.principal, nil
-}
-
 type stubSyncJobs struct {
 	createResult app.CreateResult
 	createErr    error
@@ -55,11 +45,7 @@ func (s *stubSyncJobs) List(_ context.Context, _ authz.Principal, filter app.Syn
 }
 
 func newSyncJobHandler(jobs SyncJobUseCase) *SyncJobHandler {
-	return NewSyncJobHandler(
-		stubSyncSessions{userID: syncJobTestUserID},
-		stubSyncRoles{principal: authz.Principal{UserID: syncJobTestUserID, Role: authz.RoleStudent}},
-		jobs,
-	)
+	return NewSyncJobHandler(jobs)
 }
 
 func syncJobRequest() privateapi.PostSyncJobRequestObject {
@@ -77,7 +63,7 @@ func TestPostSyncJobActiveDuplicateIsConflict(t *testing.T) {
 		Job:     app.SyncJob{ID: syncJobTestJobID, UserID: syncJobTestUserID},
 		Created: false,
 	}}
-	response, err := newSyncJobHandler(jobs).PostSyncJob(context.Background(), syncJobRequest())
+	response, err := newSyncJobHandler(jobs).PostSyncJob(studentContext(syncJobTestUserID), syncJobRequest())
 	if response != nil {
 		t.Fatalf("duplicate create must not return a 202 body, got %T", response)
 	}
@@ -99,7 +85,7 @@ func TestPostSyncJobCreatedReturns202WithHeaders(t *testing.T) {
 		},
 		Created: true,
 	}}
-	response, err := newSyncJobHandler(jobs).PostSyncJob(context.Background(), syncJobRequest())
+	response, err := newSyncJobHandler(jobs).PostSyncJob(studentContext(syncJobTestUserID), syncJobRequest())
 	if err != nil {
 		t.Fatalf("PostSyncJob: %v", err)
 	}
@@ -126,7 +112,7 @@ func TestPostSyncJobCreatedReturns202WithHeaders(t *testing.T) {
 }
 
 func TestPostSyncJobMissingBodyIsInvalidArgument(t *testing.T) {
-	response, err := newSyncJobHandler(&stubSyncJobs{}).PostSyncJob(context.Background(),
+	response, err := newSyncJobHandler(&stubSyncJobs{}).PostSyncJob(studentContext(syncJobTestUserID),
 		privateapi.PostSyncJobRequestObject{})
 	if response != nil {
 		t.Fatalf("missing body must not return a response, got %T", response)

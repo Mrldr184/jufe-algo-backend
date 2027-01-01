@@ -5,11 +5,14 @@ package http
 // 422 UNPROCESSABLE；detail 保留，其他 problem 与非 problem 错误原样透传。
 
 import (
+	"context"
 	"errors"
 	"fmt"
 	"testing"
 
+	publicapi "jufe-algo/api/gen/go/public"
 	"jufe-algo/internal/oji/app"
+	"jufe-algo/internal/platform/httpkit"
 	"jufe-algo/internal/platform/problem"
 )
 
@@ -70,10 +73,44 @@ func TestMapPluginSyncErrorUnwrapsWrappedProblem(t *testing.T) {
 	}
 }
 
-// errMissingBody 必须仍是 400 INVALID_ARGUMENT（W3d 同步接口的请求体缺失分支）。
-func TestErrMissingBodyIsInvalidArgument(t *testing.T) {
-	payload := problem.FromError(errMissingBody)
+// 请求体缺失的校验必须回 400 INVALID_ARGUMENT。
+func TestMissingBodyIsInvalidArgument(t *testing.T) {
+	payload := problem.FromError(httpkit.RequireBody[struct{}](nil))
 	if payload.Status != 400 || payload.Code != problem.InvalidArgument {
-		t.Fatalf("errMissingBody = %d/%s，want 400/INVALID_ARGUMENT", payload.Status, payload.Code)
+		t.Fatalf("missing body = %d/%s，want 400/INVALID_ARGUMENT", payload.Status, payload.Code)
+	}
+}
+
+func TestPluginSyncHandlersRejectMissingBody(t *testing.T) {
+	ctx := context.Background()
+	syncHandler := &PluginSyncHandler{}
+	authHandler := &PluginAuthHandler{}
+	calls := []struct {
+		name string
+		call func() error
+	}{
+		{"PostPluginSyncSession", func() error {
+			_, err := syncHandler.PostPluginSyncSession(ctx, publicapi.PostPluginSyncSessionRequestObject{})
+			return err
+		}},
+		{"PostPluginSyncSessionPage", func() error {
+			_, err := syncHandler.PostPluginSyncSessionPage(ctx, publicapi.PostPluginSyncSessionPageRequestObject{})
+			return err
+		}},
+		{"PostPluginClaim", func() error {
+			_, err := authHandler.PostPluginClaim(ctx, publicapi.PostPluginClaimRequestObject{})
+			return err
+		}},
+		{"PostPluginToken", func() error {
+			_, err := authHandler.PostPluginToken(ctx, publicapi.PostPluginTokenRequestObject{})
+			return err
+		}},
+	}
+	for _, tc := range calls {
+		payload := problem.FromError(tc.call())
+		if payload.Status != 400 || payload.Code != problem.InvalidArgument || payload.Detail != "请求体缺失。" {
+			t.Fatalf("%s missing body = %d/%s/%q, want 400/INVALID_ARGUMENT",
+				tc.name, payload.Status, payload.Code, payload.Detail)
+		}
 	}
 }

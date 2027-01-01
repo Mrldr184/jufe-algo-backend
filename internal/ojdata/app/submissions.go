@@ -8,6 +8,7 @@ import (
 
 	"jufe-algo/internal/ojcatalog"
 	"jufe-algo/internal/ojdata/internal/domain"
+	"jufe-algo/internal/platform/authz"
 	"jufe-algo/internal/platform/problem"
 )
 
@@ -75,7 +76,7 @@ func requireSelfOrStaff(principal Principal, targetUserID string) error {
 		return nil
 	}
 	switch strings.ToUpper(principal.Role) {
-	case "ASSISTANT", "ADMIN", "TEACHER":
+	case string(authz.RoleAssistant), string(authz.RoleAdmin), string(authz.RoleTeacher):
 		return nil
 	}
 	return domain.ErrForbiddenView

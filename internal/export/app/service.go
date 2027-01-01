@@ -13,7 +13,10 @@ import (
 	"jufe-algo/internal/export/internal/domain"
 	"jufe-algo/internal/platform/audit"
 	"jufe-algo/internal/platform/authz"
+	"jufe-algo/internal/platform/clock"
+	"jufe-algo/internal/platform/ids"
 	"jufe-algo/internal/platform/problem"
+	"jufe-algo/internal/platform/tx"
 )
 
 // Deps are the collaborators the module/wire injects.
@@ -25,9 +28,9 @@ type Deps struct {
 	Task        TaskSource
 	Submissions SubmissionSource
 	Enqueuer    Enqueuer
-	Tx          TxRunner
-	Clock       Clock
-	IDs         IDs
+	Tx          tx.Runner
+	Clock       clock.Clock
+	IDs         ids.Source
 	Audit       AuditWriter
 	Files       *Files
 	Logger      *slog.Logger
@@ -53,26 +56,26 @@ func NewService(deps Deps) *Service {
 }
 
 // Identify resolves the authenticated caller through IAM (name snapshot for audit).
-func (s *Service) Identify(ctx context.Context, userID string) (Actor, error) {
+func (s *Service) Identify(ctx context.Context, userID string) (authz.Principal, error) {
 	id, err := uuid.Parse(userID)
 	if err != nil {
-		return Actor{}, problem.ErrUnauthenticated("请先登录。")
+		return authz.Principal{}, problem.ErrUnauthenticated("请先登录。")
 	}
 	if s.deps.Identities == nil {
-		return Actor{}, problem.ErrInternal("身份读取端口未接线。")
+		return authz.Principal{}, problem.ErrInternal("身份读取端口未接线。")
 	}
 	users, err := s.deps.Identities.GetUsersByIDs(ctx, []string{userID})
 	if err != nil {
-		return Actor{}, err
+		return authz.Principal{}, err
 	}
 	if len(users) == 0 {
-		return Actor{}, problem.ErrUnauthenticated("登录状态已失效，请重新登录。")
+		return authz.Principal{}, problem.ErrUnauthenticated("登录状态已失效，请重新登录。")
 	}
 	name := users[0].Name
 	if name == "" {
 		name = users[0].Username
 	}
-	return Actor{ID: id, Name: name, Role: authz.Role(users[0].Role)}, nil
+	return authz.Principal{UserID: id.String(), Name: name, Role: authz.Role(users[0].Role)}, nil
 }
 
 // location is the mandatory export time zone (Asia/Shanghai; no DST since 1991,

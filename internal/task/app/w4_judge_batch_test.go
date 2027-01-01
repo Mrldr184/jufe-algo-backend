@@ -1,6 +1,6 @@
 package app_test
 
-// W4 独立测试（C1）· A 判定批量形态与 422 语义（06 W4-04 / 《任务》）。
+// 判定批量形态与 422 语义（《任务》）。
 //
 // 这里用「计数 fake」锁死 Judge 的批量形状：一次判定 = 去重平台数 + 1 次
 // OJD 调用（有 COUNT 项时），绝不允许退化成 O(items) 或 O(members)。
@@ -83,7 +83,7 @@ func w4ManualItem(id string) taskdomain.Item {
 	return taskdomain.Item{ID: id, Type: taskdomain.ItemTypeManual, ManualTitle: "训练赛"}
 }
 
-// TestW4JudgeBatchCallShape is T-A12: OJD calls == distinct platforms + 1.
+// TestW4JudgeBatchCallShape checks OJD calls == distinct platforms + 1.
 func TestW4JudgeBatchCallShape(t *testing.T) {
 	start := time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC)
 	due := start.Add(7 * 24 * time.Hour)
@@ -201,7 +201,7 @@ func TestW4JudgeBatchEmptyInputsHaveNoCalls(t *testing.T) {
 	}
 }
 
-// TestW4LeetCodeProblemRejected422 is T-A03: LeetCode cannot be a PROBLEM item;
+// TestW4LeetCodeProblemRejected422 checks LeetCode cannot be a PROBLEM item;
 // the domain error maps to 422 UNPROCESSABLE at the app boundary.
 func TestW4LeetCodeProblemRejected422(t *testing.T) {
 	target := taskdomain.TargetInput{Type: "USER", ID: "6f1f9c2e-0000-4000-8000-000000000001"}

@@ -154,7 +154,7 @@ func (r *Store) ListExpired(ctx context.Context, limit int) ([]app.Job, error) {
 
 // FailStaleJobs applies the timeout reclaim: QUEUED/RUNNING rows older than the
 // 2h execution guard become FAILED/TIMEOUT and are returned for auditing
-// (W5-R10c). The 2h threshold lives in the SQL so it can never drift from the
+// The 2h threshold lives in the SQL so it can never drift from the
 // database clock.
 func (r *Store) FailStaleJobs(ctx context.Context) ([]app.ReclaimedJob, error) {
 	rows, err := r.q(ctx).FailStaleExportJobs(ctx)

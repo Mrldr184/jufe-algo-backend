@@ -5,6 +5,8 @@ import (
 	"time"
 
 	"jufe-algo/internal/task/internal/domain"
+
+	"jufe-algo/internal/platform/authz"
 )
 
 // badgePageSize is the keyset page used while counting; the badge must not be
@@ -12,11 +14,11 @@ import (
 const badgePageSize = 100
 
 // BadgeCounts counts ACTIVE tasks assigned to me by someone else that I have not
-// finished (R-W4-11; self-created and archived tasks excluded).
+// finished (self-created and archived tasks excluded).
 //
 // It walks every keyset page instead of silently truncating at a fixed limit.
-func (s *Service) BadgeCounts(ctx context.Context, actor Actor) (int, error) {
-	classIDs, teamIDs, err := s.myTaskScope(ctx, actor.ID)
+func (s *Service) BadgeCounts(ctx context.Context, actor authz.Principal) (int, error) {
+	classIDs, teamIDs, err := s.myTaskScope(ctx, actor.UserID)
 	if err != nil {
 		return 0, err
 	}
@@ -25,7 +27,7 @@ func (s *Service) BadgeCounts(ctx context.Context, actor Actor) (int, error) {
 	beforeID := ""
 	for {
 		tasks, err := s.tasks.ListForMember(ctx, MemberTaskQuery{
-			UserID: actor.ID, ClassIDs: classIDs, TeamIDs: teamIDs,
+			UserID: actor.UserID, ClassIDs: classIDs, TeamIDs: teamIDs,
 			Statuses:        []string{domain.StatusActive},
 			BeforeCreatedAt: beforeAt, BeforeID: beforeID,
 			Limit: badgePageSize,
@@ -48,13 +50,13 @@ func (s *Service) BadgeCounts(ctx context.Context, actor Actor) (int, error) {
 }
 
 // countUnfinished judges one page for the caller (single Judge entry).
-func (s *Service) countUnfinished(ctx context.Context, actor Actor, tasks []domain.Task) (int, error) {
+func (s *Service) countUnfinished(ctx context.Context, actor authz.Principal, tasks []domain.Task) (int, error) {
 	if len(tasks) == 0 {
 		return 0, nil
 	}
 	taskIDs := make([]string, 0, len(tasks))
 	for _, task := range tasks {
-		if task.CreatorID != actor.ID {
+		if task.CreatorID != actor.UserID {
 			taskIDs = append(taskIDs, task.ID)
 		}
 	}
@@ -62,10 +64,10 @@ func (s *Service) countUnfinished(ctx context.Context, actor Actor, tasks []doma
 	if err != nil {
 		return 0, err
 	}
-	member := domain.Member{UserID: actor.ID, Name: actor.Name, Role: string(actor.Role)}
+	member := domain.Member{UserID: actor.UserID, Name: actor.Name, Role: string(actor.Role)}
 	count := 0
 	for _, task := range tasks {
-		if task.CreatorID == actor.ID {
+		if task.CreatorID == actor.UserID {
 			continue
 		}
 		task.Items = itemsByTask[task.ID]
@@ -73,7 +75,7 @@ func (s *Service) countUnfinished(ctx context.Context, actor Actor, tasks []doma
 		if err != nil {
 			return 0, err
 		}
-		if !judgement.Completed(actor.ID) {
+		if !judgement.Completed(actor.UserID) {
 			count++
 		}
 	}
@@ -102,7 +104,7 @@ func (s *Service) myTaskScope(ctx context.Context, userID string) ([]string, []s
 }
 
 // myTeamIDs finds the caller's team through the ACTIVE task targets; TEAM's
-// port only lists members of a known team (R-W4-3), so TASK probes the teams
+// port only lists members of a known team, so TASK probes the teams
 // that actually appear on tasks (one membership per user, early exit).
 func (s *Service) myTeamIDs(ctx context.Context, userID string) ([]string, error) {
 	teamIDs, err := s.targets.ActiveTargetIDs(ctx, domain.TargetTypeTeam)

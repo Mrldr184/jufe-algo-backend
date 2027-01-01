@@ -77,20 +77,5 @@ type Enqueuer interface {
 	InsertTx(ctx context.Context, jobID uuid.UUID) (int64, error)
 }
 
-// TxRunner runs one unit of work in a transaction (implemented by platform/db.DB).
-type TxRunner interface {
-	WithTx(ctx context.Context, fn func(context.Context) error) error
-}
-
-// Clock is the injectable time source.
-type Clock interface {
-	Now() time.Time
-}
-
-// IDs mints UUIDv7 primary keys (implemented by platform/ids.Generator).
-type IDs interface {
-	New() (uuid.UUID, error)
-}
-
 // AuditWriter is the ADM audit port (ADR-009); it never joins the caller's tx.
 type AuditWriter = audit.Writer

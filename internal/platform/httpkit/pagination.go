@@ -44,12 +44,18 @@ func (l Limits) Resolve(requested int) (int, error) {
 // explicit 0 with an absent value: nil -> default; a provided value must be in
 // 1..Max, otherwise 400 INVALID_ARGUMENT (no silent fallback/clamping).
 func (l Limits) ResolveOptional[T ~int](raw *T) (int, error) {
+	return l.ResolveOptionalDetail(raw, fmt.Sprintf("每页数量需在 1 到 %d 之间。", l.Max))
+}
+
+// ResolveOptionalDetail is ResolveOptional with an explicit detail, for endpoints
+// whose contract pins a different 400 message.
+func (l Limits) ResolveOptionalDetail[T ~int](raw *T, detail string) (int, error) {
 	if raw == nil {
 		return l.Default, nil
 	}
 	requested := int(*raw)
 	if requested < 1 || requested > l.Max {
-		return 0, problem.ErrInvalid(fmt.Sprintf("每页数量需在 1 到 %d 之间。", l.Max))
+		return 0, problem.ErrInvalid(detail)
 	}
 	return requested, nil
 }

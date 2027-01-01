@@ -1,8 +1,7 @@
 package api_test
 
-// 管理端用户列表（GET /api/users）的 HTTP 游标分页回归：此前 links.Next 被丢弃，
-// 前端永远翻不到第二页。这里验证 next 是保留筛选的完整 URL、第二页不重不漏、
-// 满页恰好到末条时 next=null。
+// 管理端用户列表（GET /api/users）的 HTTP 游标分页：next 必须是保留筛选的完整
+// URL，第二页不重不漏，满页恰好到末条时 next=null。
 
 import (
 	"net/http"

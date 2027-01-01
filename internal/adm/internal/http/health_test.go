@@ -16,22 +16,24 @@ import (
 	admhttp "jufe-algo/internal/adm/internal/http"
 )
 
-// adminHealthHandler builds the handler with the given collector and an ADMIN session.
+// adminHealthHandler builds the handler with the given collector; the ADMIN
+// caller reaches it through adminCallerContext, as the platform router delivers it.
 func adminHealthHandler(health admapp.HealthProvider) *admhttp.PrivateHandler {
 	if health == nil {
 		health = fakeHealth
 	}
-	adminID := uuid.NewString()
-	users := &fakeUsers{summaries: map[string]admapp.UserSummary{
-		adminID: {ID: adminID, Username: "ops_admin", Name: "运维管理员", Role: "ADMIN"},
-	}}
-	return admhttp.NewPrivateHandler(nil, nil, users, &fakeSessions{id: adminID}, nil, health)
+	return admhttp.NewPrivateHandler(nil, nil, nil, health)
+}
+
+// adminCallerContext is an ADMIN caller's request context.
+func adminCallerContext() context.Context {
+	return callerContext(uuid.NewString(), "ADMIN")
 }
 
 // TestGetAdminSystemHealthAdmin pins the successful shape: every field of the
 // snapshot is mapped, including the nested migration/river objects.
 func TestGetAdminSystemHealthAdmin(t *testing.T) {
-	resp, err := adminHealthHandler(nil).GetAdminSystemHealth(context.Background(), privateapi.GetAdminSystemHealthRequestObject{})
+	resp, err := adminHealthHandler(nil).GetAdminSystemHealth(adminCallerContext(), privateapi.GetAdminSystemHealthRequestObject{})
 	if err != nil {
 		t.Fatalf("GetAdminSystemHealth = %v", err)
 	}
@@ -72,7 +74,7 @@ func TestGetAdminSystemHealthOmitsUnwiredSources(t *testing.T) {
 			RiverQueued: 0, Version: "test"}
 	}
 	response, err := adminHealthHandler(wired).GetAdminSystemHealth(
-		context.Background(), privateapi.GetAdminSystemHealthRequestObject{})
+		adminCallerContext(), privateapi.GetAdminSystemHealthRequestObject{})
 	if err != nil {
 		t.Fatalf("GetAdminSystemHealth = %v", err)
 	}
@@ -88,7 +90,7 @@ func TestGetAdminSystemHealthDegraded(t *testing.T) {
 	degraded := func(context.Context) admapp.HealthSnapshot {
 		return admapp.HealthSnapshot{Status: "degraded", DB: "down", MigrationVersion: 1, MigrationOK: false, Version: "test"}
 	}
-	resp, err := adminHealthHandler(degraded).GetAdminSystemHealth(context.Background(), privateapi.GetAdminSystemHealthRequestObject{})
+	resp, err := adminHealthHandler(degraded).GetAdminSystemHealth(adminCallerContext(), privateapi.GetAdminSystemHealthRequestObject{})
 	if err != nil {
 		t.Fatalf("GetAdminSystemHealth = %v", err)
 	}
@@ -101,32 +103,27 @@ func TestGetAdminSystemHealthDegraded(t *testing.T) {
 	}
 }
 
-// TestGetAdminSystemHealthRequiresAdmin pins 403 for every non-admin role.
-func TestGetAdminSystemHealthRequiresAdmin(t *testing.T) {
+// TestGetAdminSystemHealthRejectsNonAdmin pins 403 for every non-admin role and
+// 401 before any health work happens for anonymous callers.
+func TestGetAdminSystemHealthRejectsNonAdmin(t *testing.T) {
 	for _, role := range []string{"STUDENT", "ASSISTANT", "TEACHER"} {
 		t.Run(role, func(t *testing.T) {
 			fx := newFixture(uuid.NewString(), role)
-			_, err := fx.handler.GetAdminSystemHealth(context.Background(), privateapi.GetAdminSystemHealthRequestObject{})
+			_, err := fx.handler.GetAdminSystemHealth(fx.ctx, privateapi.GetAdminSystemHealthRequestObject{})
 			requireProblemStatus(t, err, 403)
 		})
 	}
-}
-
-// TestGetAdminSystemHealthAnonymous pins 401 before any health work happens.
-func TestGetAdminSystemHealthAnonymous(t *testing.T) {
-	fx := newFixture("", "STUDENT")
-	_, err := fx.handler.GetAdminSystemHealth(context.Background(), privateapi.GetAdminSystemHealthRequestObject{})
-	requireProblemStatus(t, err, 401)
+	t.Run("anonymous", func(t *testing.T) {
+		fx := newFixture("", "STUDENT")
+		_, err := fx.handler.GetAdminSystemHealth(context.Background(), privateapi.GetAdminSystemHealthRequestObject{})
+		requireProblemStatus(t, err, 401)
+	})
 }
 
 // TestGetAdminSystemHealthUnwiredProvider proves a missing collector degrades to 503
 // instead of fabricating an "ok" snapshot.
 func TestGetAdminSystemHealthUnwiredProvider(t *testing.T) {
-	adminID := uuid.NewString()
-	users := &fakeUsers{summaries: map[string]admapp.UserSummary{
-		adminID: {ID: adminID, Username: "ops_admin", Name: "运维管理员", Role: "ADMIN"},
-	}}
-	unwired := admhttp.NewPrivateHandler(nil, nil, users, &fakeSessions{id: adminID}, nil, nil)
-	_, err := unwired.GetAdminSystemHealth(context.Background(), privateapi.GetAdminSystemHealthRequestObject{})
+	unwired := admhttp.NewPrivateHandler(nil, nil, nil, nil)
+	_, err := unwired.GetAdminSystemHealth(adminCallerContext(), privateapi.GetAdminSystemHealthRequestObject{})
 	requireProblemStatus(t, err, 503)
 }

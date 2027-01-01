@@ -2,8 +2,8 @@ package http
 
 // Broadcast operations (message center).
 //
-// The message center is retired on the product side: the frontend no longer calls any
-// of this. The three operations stay implemented and routed so the contract does not
+// The message center is retired on the product side: the frontend calls none of
+// this. The three operations stay implemented and routed so the contract does not
 // lose them (they are marked deprecated in private.yaml); deleting them later is a
 // single coordinated change across spec + handler + frontend.
 
@@ -13,7 +13,8 @@ import (
 
 	privateapi "jufe-algo/api/gen/go/private"
 	contentapp "jufe-algo/internal/content/app"
-	"jufe-algo/internal/platform/problem"
+	"jufe-algo/internal/platform/authz"
+	"jufe-algo/internal/platform/httpkit"
 )
 
 // broadcastRetryAfterSeconds is the contract's suggested polling interval.
@@ -21,7 +22,7 @@ const broadcastRetryAfterSeconds = 5
 
 // GetBroadcasts implements GET /api/broadcasts (received default, sent for staff).
 func (h *PrivateHandler) GetBroadcasts(ctx context.Context, request privateapi.GetBroadcastsRequestObject) (privateapi.GetBroadcastsResponseObject, error) {
-	actor, err := h.actor(ctx)
+	actor, err := authz.FromContext(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -47,7 +48,7 @@ func (h *PrivateHandler) GetBroadcasts(ctx context.Context, request privateapi.G
 	if err != nil {
 		return nil, err
 	}
-	links := h.links("/api/broadcasts", query, limit, currentCursor(request.Params.Cursor), next)
+	links := h.links("/api/broadcasts", query, limit, httpkit.StrOr(request.Params.Cursor), next)
 	items := make([]privateapi.BroadcastInboxItem, 0, len(page.Items))
 	for _, item := range page.Items {
 		items = append(items, toAPIBroadcastInbox(item))
@@ -68,10 +69,10 @@ func (h *PrivateHandler) nextBroadcastCursor(next *contentapp.BroadcastCursor) (
 
 // PostBroadcast implements POST /api/broadcasts (202 + Location + Retry-After).
 func (h *PrivateHandler) PostBroadcast(ctx context.Context, request privateapi.PostBroadcastRequestObject) (privateapi.PostBroadcastResponseObject, error) {
-	if request.Body == nil {
-		return nil, problem.ErrInvalid("请求体缺失。")
+	if err := httpkit.RequireBody(request.Body); err != nil {
+		return nil, err
 	}
-	actor, err := h.actor(ctx)
+	actor, err := authz.FromContext(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -93,11 +94,11 @@ func (h *PrivateHandler) PostBroadcast(ctx context.Context, request privateapi.P
 
 // PatchBroadcastRead implements PATCH /api/broadcasts/{id}/read (idempotent).
 func (h *PrivateHandler) PatchBroadcastRead(ctx context.Context, request privateapi.PatchBroadcastReadRequestObject) (privateapi.PatchBroadcastReadResponseObject, error) {
-	actor, err := h.actor(ctx)
+	actor, err := authz.FromContext(ctx)
 	if err != nil {
 		return nil, err
 	}
-	result, err := h.service.MarkBroadcastRead(ctx, actor.ID, request.Id)
+	result, err := h.service.MarkBroadcastRead(ctx, actor, request.Id)
 	if err != nil {
 		return nil, mapError(err)
 	}

@@ -1,5 +1,16 @@
 package app
 
+import (
+	"context"
+	"strings"
+	"time"
+
+	iamapp "jufe-algo/internal/iam/app"
+	"jufe-algo/internal/platform/authz"
+	"jufe-algo/internal/platform/tx"
+	"jufe-algo/internal/task/internal/domain"
+)
+
 // Task hard delete (《任务》).
 //
 // One physical DELETE removes the task; the four child tables follow by
@@ -12,14 +23,6 @@ package app
 // Idempotency is 404 (a deleted row cannot be told apart from one that never
 // existed) and there is deliberately no 409: state, manual checks and running
 // exports are all allowed (《导出》 turns a racing export into FAILED later).
-
-import (
-	"context"
-	"strings"
-	"time"
-
-	"jufe-algo/internal/task/internal/domain"
-)
 
 // DeleteDigest is the audit payload of one deletion.
 //
@@ -73,7 +76,7 @@ type DeleteArchiveTotals struct {
 }
 
 // Delete removes one task outright and returns the audit digest.
-func (s *Service) Delete(ctx context.Context, actor Actor, taskID, confirmTitle string) (DeleteDigest, error) {
+func (s *Service) Delete(ctx context.Context, actor authz.Principal, taskID, confirmTitle string) (DeleteDigest, error) {
 	var digest DeleteDigest
 	err := s.tx.WithTx(ctx, func(ctx context.Context) error {
 		task, err := s.tasks.Lock(ctx, taskID)
@@ -226,3 +229,32 @@ func deleteItems(items []domain.Item) []DeleteItem {
 	}
 	return out
 }
+
+// Purger deletes one user's TASK rows for account deletion (《用户与登录》).
+//
+// Ownership (《数据长什么样》): only task.task_checks rows are user-owned. Tasks, items and
+// targets belong to the task creator and members are resolved live, so deleting
+// an account must NOT delete tasks or change their targets.
+//
+// It runs inside IAM's deletion transaction; tx.Runner.WithTx is re-entrant, so
+// the same implementation also works standalone.
+type Purger struct {
+	tx     tx.Runner
+	checks UserCheckRepo
+}
+
+// NewPurger wires the account-deletion purger.
+func NewPurger(tx tx.Runner, checks UserCheckRepo) *Purger {
+	return &Purger{tx: tx, checks: checks}
+}
+
+// DeleteUserData removes the user's manual confirmations (idempotent).
+func (p *Purger) DeleteUserData(ctx context.Context, userID string) error {
+	return p.tx.WithTx(ctx, func(ctx context.Context) error {
+		_, err := p.checks.DeleteByUser(ctx, userID)
+		return err
+	})
+}
+
+// iam.app.Purger compile-time assertion (signature source of truth).
+var _ iamapp.Purger = (*Purger)(nil)

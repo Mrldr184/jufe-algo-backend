@@ -16,6 +16,7 @@ import (
 	privateapi "jufe-algo/api/gen/go/private"
 	orgapp "jufe-algo/internal/org/app"
 	"jufe-algo/internal/platform/authz"
+	"jufe-algo/internal/platform/httpkit"
 	"jufe-algo/internal/platform/problem"
 )
 
@@ -24,7 +25,7 @@ func (h *PrivateHandler) GetRosterStudents(ctx context.Context, request privatea
 	if _, err := h.authorize(ctx, authz.RosterRead); err != nil {
 		return nil, err
 	}
-	limit, err := paginationLimit(request.Params.Limit)
+	limit, err := httpkit.DefaultLimits().ResolveOptionalDetail(request.Params.Limit, "limit 必须在 1..100。")
 	if err != nil {
 		return nil, err
 	}
@@ -67,8 +68,8 @@ func (h *PrivateHandler) GetRosterStudents(ctx context.Context, request privatea
 // never creates an account; a student number that already belongs to an account
 // gets its membership projection restored instead.
 func (h *PrivateHandler) PostRosterStudent(ctx context.Context, request privateapi.PostRosterStudentRequestObject) (privateapi.PostRosterStudentResponseObject, error) {
-	if request.Body == nil {
-		return nil, problem.ErrInvalid("请求体缺失。")
+	if err := httpkit.RequireBody(request.Body); err != nil {
+		return nil, err
 	}
 	actor, err := h.authorize(ctx, authz.RosterWrite)
 	if err != nil {
@@ -92,8 +93,8 @@ func (h *PrivateHandler) PostRosterStudent(ctx context.Context, request privatea
 
 // PutRosterStudent implements PUT /api/roster-students/{studentId} (whole row).
 func (h *PrivateHandler) PutRosterStudent(ctx context.Context, request privateapi.PutRosterStudentRequestObject) (privateapi.PutRosterStudentResponseObject, error) {
-	if request.Body == nil {
-		return nil, problem.ErrInvalid("请求体缺失。")
+	if err := httpkit.RequireBody(request.Body); err != nil {
+		return nil, err
 	}
 	actor, err := h.authorize(ctx, authz.RosterWrite)
 	if err != nil {
@@ -130,8 +131,8 @@ func (h *PrivateHandler) DeleteRosterStudent(ctx context.Context, request privat
 
 // PostRosterClear implements POST /api/roster-clear (bulk detach or row delete).
 func (h *PrivateHandler) PostRosterClear(ctx context.Context, request privateapi.PostRosterClearRequestObject) (privateapi.PostRosterClearResponseObject, error) {
-	if request.Body == nil {
-		return nil, problem.ErrInvalid("请求体缺失。")
+	if err := httpkit.RequireBody(request.Body); err != nil {
+		return nil, err
 	}
 	actor, err := h.authorize(ctx, authz.RosterWrite)
 	if err != nil {

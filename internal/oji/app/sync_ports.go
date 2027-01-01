@@ -1,6 +1,6 @@
 package app
 
-// 同步作业端口（W3-A2）。领域只依赖这里的窄接口，绝不 import river 包
+// 同步作业端口。领域只依赖这里的窄接口，绝不 import river 包
 // （《测试怎么做》 G2：领域不得耦合基础设施；River 适配器写在 cmd/server）。
 
 import (
@@ -66,10 +66,7 @@ type SyncJobPage struct {
 
 // SyncJobUserReader is IAM's cross-domain read port for sync-job identity
 // enrichment and name/username filter resolution (implemented by *iamapp.Reader).
-type SyncJobUserReader interface {
-	GetUsersByIDs(ctx context.Context, ids []string) ([]iamapp.UserSummary, error)
-	SearchUsers(ctx context.Context, keyword string, limit int) ([]iamapp.UserSummary, error)
-}
+type SyncJobUserReader = iamapp.UserSearchDirectory
 
 // SyncJobCursor is the keyset position of the last returned row.
 type SyncJobCursor struct {

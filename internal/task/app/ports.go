@@ -8,14 +8,20 @@ package app
 
 import (
 	"context"
+	"errors"
 	"log/slog"
 	"time"
 
+	iamapp "jufe-algo/internal/iam/app"
 	"jufe-algo/internal/platform/audit"
+	"jufe-algo/internal/platform/clock"
+	"jufe-algo/internal/platform/ids"
+	"jufe-algo/internal/platform/problem"
+	"jufe-algo/internal/platform/tx"
 	"jufe-algo/internal/task/internal/domain"
 )
 
-// JudgeSource is OJD's judging read port (R-W4-2, exactly two methods).
+// JudgeSource is OJD's judging read port (exactly two methods).
 //
 // SolvedKeys answers "does the user have a career AC for this (platform,key)"
 // (AC before the task start counts); CountDistinctACInWindow answers distinct
@@ -55,25 +61,14 @@ type TeamBrief struct {
 	LeaderID string
 }
 
-// TeamDirectory is TEAM's read port (R-W4-3).
+// TeamDirectory is TEAM's read port.
 type TeamDirectory interface {
 	TeamBrief(ctx context.Context, teamID string) (TeamBrief, bool, error)
 	ListTeamMembers(ctx context.Context, teamID string) ([]string, error)
 }
 
-// User is IAM's public member projection (no student id, no email).
-type User struct {
-	ID       string
-	Username string
-	Name     string
-	Role     string
-	Status   string
-}
-
-// UserDirectory is IAM's batch read port (R-W4-3).
-type UserDirectory interface {
-	GetUsersByIDs(ctx context.Context, userIDs []string) ([]User, error)
-}
+// User aliases IAM's public member projection (no student id, no email).
+type User = iamapp.UserSummary
 
 // StudentIDDirectory is IAM's staff-only batch read port. It stays separate from
 // UserDirectory so public member summaries never carry student numbers. The map
@@ -88,21 +83,6 @@ type StudentIDDirectory interface {
 // Nil means "not configured" and the list simply omits data_synced_at.
 type SyncWatermark interface {
 	GlobalLastSuccessAt(ctx context.Context) (*time.Time, error)
-}
-
-// TxRunner runs fn inside one PostgreSQL transaction (platform/db.DB).
-type TxRunner interface {
-	WithTx(ctx context.Context, fn func(context.Context) error) error
-}
-
-// Clock is the injectable time source (platform/clock).
-type Clock interface {
-	Now() time.Time
-}
-
-// IDGenerator mints UUIDv7 strings (platform/ids).
-type IDGenerator interface {
-	New() (string, error)
 }
 
 // TaskRepo persists task.tasks.
@@ -171,7 +151,7 @@ type TargetRepo interface {
 	ListByTasks(ctx context.Context, taskIDs []string) ([]domain.Target, error)
 	Exists(ctx context.Context, targetType, targetID string) (bool, error)
 	// ActiveTargetIDs is the reverse team lookup used for "我收到的" because
-	// TeamDirectory only exposes members of a known team (R-W4-3).
+	// TeamDirectory only exposes members of a known team.
 	ActiveTargetIDs(ctx context.Context, targetType string) ([]string, error)
 }
 
@@ -212,14 +192,35 @@ type Deps struct {
 	Judge    *Judge
 	Classes  ClassDirectory
 	Teams    TeamDirectory
-	Users    UserDirectory
+	Users    iamapp.UserDirectory
 	// StudentIDs is IAM's staff-only batch student-number read port.
 	StudentIDs StudentIDDirectory
-	Tx         TxRunner
-	Clock      Clock
-	IDs        IDGenerator
+	Tx         tx.Runner
+	Clock      clock.Clock
+	IDs        ids.Source
 	// Sync supplies the "数据同步至" watermark (nil tolerated in tests).
 	Sync   SyncWatermark
 	Audit  audit.Writer
 	Logger *slog.Logger
+}
+
+// AsProblem translates TASK domain errors into problem+json errors. The HTTP
+// boundary calls it once; callers inside the domain never see HTTP.
+func AsProblem(err error) error {
+	var de *domain.Error
+	if !errors.As(err, &de) {
+		return err
+	}
+	switch de.Code {
+	case domain.CodeNotFound:
+		return problem.ErrNotFound(de.Message)
+	case domain.CodeAlreadyExists:
+		return problem.ErrConflict(problem.AlreadyExists, de.Message)
+	case domain.CodeFailedPrecondition:
+		return problem.ErrConflict(problem.FailedPrecondition, de.Message)
+	case domain.CodeUnprocessable:
+		return problem.ErrUnprocessable(de.Message)
+	default:
+		return err
+	}
 }

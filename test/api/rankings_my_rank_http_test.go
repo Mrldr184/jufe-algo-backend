@@ -49,10 +49,9 @@ type rankingsPageHTTP struct {
 	MyRank      *rankingRowHTTP  `json:"my_rank"`
 }
 
-func fetchRankingsPageHTTP(t *testing.T, f *w4PermFixture, key, path string, doc *openapi3.T) rankingsPageHTTP {
+func fetchRankingsPageHTTP(t *testing.T, f *permFixture, key, path string, doc *openapi3.T) rankingsPageHTTP {
 	t.Helper()
-	resp, payload := f.doAs(t, key, http.MethodGet, path, nil)
-	requireW4Status(t, resp, payload, http.StatusOK)
+	resp, payload := f.call(t, key, http.MethodGet, path, nil, http.StatusOK, "")
 	if err := contractkit.CheckResponse(doc, "getRankings", http.StatusOK, resp.Header, payload); err != nil {
 		t.Fatalf("GET %s as %s violates getRankings contract: %v\nbody=%s", path, key, err, payload)
 	}
@@ -104,7 +103,7 @@ func requireSameRankingRowHTTP(t *testing.T, label string, a, b rankingRowHTTP) 
 // both periods with zero-score users (the fixture has no submissions).
 func TestRankingsMyRankHTTP(t *testing.T) {
 	_ = testutil.RequirePostgres(t, "排行榜 my_rank HTTP")
-	f := newW4PermFixture(t)
+	f := newPermFixture(t)
 	doc, err := contractkit.LoadSpec()
 	if err != nil {
 		t.Fatalf("load contract: %v", err)
@@ -183,7 +182,7 @@ func TestRankingsMyRankHTTP(t *testing.T) {
 // pinned snapshot, and the page containing leader must have exactly that item row.
 func TestRankingsMyRankPinnedAcrossHTTPPages(t *testing.T) {
 	_ = testutil.RequirePostgres(t, "排行榜 my_rank 跨页同快照 HTTP")
-	f := newW4PermFixture(t)
+	f := newPermFixture(t)
 	doc, err := contractkit.LoadSpec()
 	if err != nil {
 		t.Fatalf("load contract: %v", err)

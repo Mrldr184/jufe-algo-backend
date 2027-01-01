@@ -6,12 +6,11 @@ import (
 	"context"
 	"time"
 
-	openapi_types "github.com/oapi-codegen/runtime/types"
-
 	privateapi "jufe-algo/api/gen/go/private"
 	"jufe-algo/internal/oji/app"
 	"jufe-algo/internal/oji/internal/domain"
 	"jufe-algo/internal/platform/authz"
+	"jufe-algo/internal/platform/httpkit"
 )
 
 // SyncOverviewUseCase is the narrow overview surface this adapter needs.
@@ -22,7 +21,7 @@ type SyncOverviewUseCase interface {
 // GetOjSyncOverview returns the six-platform unified view (additive endpoint).
 func (h *BindingHandler) GetOjSyncOverview(ctx context.Context,
 	_ privateapi.GetOjSyncOverviewRequestObject) (privateapi.GetOjSyncOverviewResponseObject, error) {
-	actor, err := h.principal(ctx)
+	actor, err := authz.FromContext(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -47,7 +46,7 @@ func (h *BindingHandler) GetOjSyncOverview(ctx context.Context,
 // DeleteOjPlatformBinding removes every binding fact of one platform for the caller.
 func (h *BindingHandler) DeleteOjPlatformBinding(ctx context.Context,
 	request privateapi.DeleteOjPlatformBindingRequestObject) (privateapi.DeleteOjPlatformBindingResponseObject, error) {
-	actor, err := h.principal(ctx)
+	actor, err := authz.FromContext(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -63,6 +62,7 @@ func overviewRowJSON(row domain.OverviewRow, now time.Time) privateapi.OjSyncPla
 		Channel:         privateapi.SyncMode(row.Channel),
 		Bound:           row.Bound,
 		BindingState:    privateapi.OjBindingState(row.BindingState),
+		PublicAccount:   row.PublicAccount,
 		Sync:            overviewSyncJSON(row.Sync),
 		FailureCode:     row.FailureCode,
 		FailureMessage:  row.FailureMessage,
@@ -71,7 +71,7 @@ func overviewRowJSON(row domain.OverviewRow, now time.Time) privateapi.OjSyncPla
 	}
 	if row.Account != nil {
 		item.Account = &privateapi.OjSyncAccount{
-			Id:       openapi_types.UUID(mustUUID(row.Account.ID)),
+			Id:       httpkit.MustUUID(row.Account.ID),
 			Username: row.Account.Username,
 			BoundAt:  row.Account.BoundAt,
 		}

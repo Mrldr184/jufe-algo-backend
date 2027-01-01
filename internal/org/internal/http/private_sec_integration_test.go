@@ -1,8 +1,8 @@
 package http_test
 
-// ORG P0 security integration tests (real PostgreSQL, JUFE_TEST_POSTGRES_DSN).
+// ORG security integration tests (real PostgreSQL, JUFE_TEST_POSTGRES_DSN).
 //
-// Covers the project owner ruling for W5 ORG: the five management writes must reject every
+// Covers the project owner ruling for ORG: the five management writes must reject every
 // non-ADMIN role with 403 (problem+json PERMISSION_DENIED) and leave no side
 // effect, while an ADMIN write must succeed and persist a truthful audit row
 // (real actor id / name snapshot / role / request id, PII-free detail) plus the
@@ -26,17 +26,13 @@ import (
 	"jufe-algo/internal/adm"
 	"jufe-algo/internal/org"
 	orgapp "jufe-algo/internal/org/app"
+	"jufe-algo/internal/platform/authz"
 	"jufe-algo/internal/platform/clock"
 	"jufe-algo/internal/platform/problem"
 	"jufe-algo/test/testutil"
 )
 
-// fakeSession is a controllable SessionReader (the real one is *session.Manager).
-type fakeSession struct{ userID string }
-
-func (f *fakeSession) UserID(context.Context) string { return f.userID }
-
-func newSecModule(t *testing.T, st *testutil.OrgStack, session *fakeSession) *org.Module {
+func newSecModule(t *testing.T, st *testutil.OrgStack) *org.Module {
 	t.Helper()
 	return org.New(org.Deps{
 		Database:   st.DB,
@@ -46,8 +42,20 @@ func newSecModule(t *testing.T, st *testutil.OrgStack, session *fakeSession) *or
 		IAMReader:  st.IAM.Reader,
 		UserReader: st.IAM.Reader,
 		Registrar:  st.IAM.Registration,
-		Sessions:   session,
 	})
+}
+
+// callerContext mirrors the platform router for a seeded account: the principal
+// (id / role / name snapshot) is resolved through IAM's reader — the production
+// PrincipalSource — and placed in the request context next to the trace id.
+func callerContext(t *testing.T, st *testutil.OrgStack, userID, requestID string) context.Context {
+	t.Helper()
+	ctx := problem.WithTraceID(context.Background(), requestID)
+	principal, err := st.IAM.Reader.Principal(ctx, userID)
+	if err != nil {
+		t.Fatalf("resolve principal %s: %v", userID, err)
+	}
+	return authz.WithPrincipal(ctx, principal)
 }
 
 // seedUser inserts a real iam.users row so the handler can resolve the actor.
@@ -75,22 +83,7 @@ func rosterCSV(studentID, name, className string) []byte {
 // rosterUpload builds the multipart body PostRosterImport expects.
 func rosterUpload(t *testing.T, kind, fileName string, data []byte) *multipart.Reader {
 	t.Helper()
-	var buf bytes.Buffer
-	w := multipart.NewWriter(&buf)
-	if err := w.WriteField("kind", kind); err != nil {
-		t.Fatalf("write kind field: %v", err)
-	}
-	part, err := w.CreateFormFile("file", fileName)
-	if err != nil {
-		t.Fatalf("create file part: %v", err)
-	}
-	if _, err := part.Write(data); err != nil {
-		t.Fatalf("write file part: %v", err)
-	}
-	if err := w.Close(); err != nil {
-		t.Fatalf("close multipart: %v", err)
-	}
-	return multipart.NewReader(&buf, w.Boundary())
+	return rosterUploadBoundary(t, kind, true, fileName, data)
 }
 
 // managementCalls enumerates the five contract management writes.
@@ -137,32 +130,6 @@ func managementCalls(t *testing.T) []struct {
 			return err
 		}},
 	}
-}
-
-// requireProblem asserts the boundary problem status/code.
-func requireProblem(t *testing.T, err error, status int, code string) {
-	t.Helper()
-	if err == nil {
-		t.Fatalf("expected problem %d %s, got nil", status, code)
-	}
-	p := problem.AsError(err)
-	if p == nil {
-		t.Fatalf("error is not a problem error: %v", err)
-	}
-	if p.Status != status || p.Code != code {
-		t.Fatalf("problem = %d/%s, want %d/%s (err=%v)", p.Status, p.Code, status, code, err)
-	}
-}
-
-// countRows runs one scalar count.
-func countRows(t *testing.T, st *testutil.OrgStack, query string, args ...any) int {
-	t.Helper()
-	conn := testutil.Connect(t, st.DSN)
-	var n int
-	if err := conn.QueryRow(context.Background(), query, args...).Scan(&n); err != nil {
-		t.Fatalf("count %q: %v", query, err)
-	}
-	return n
 }
 
 // auditRecord is one ops.operation_logs row projection.
@@ -215,9 +182,8 @@ func detailKeys(t *testing.T, detail string) map[string]struct{} {
 }
 
 // requireNoStudentIDDetail asserts the detail has no student-id key and no exact
-// test student id. The previous bare `[0-9]{10}` regex matched numeric chunks
-// inside UUIDs and made the suite flaky (W5-《数据长什么样》); exact values + JSON keys
-// are the stable assertion.
+// test student id; exact values + JSON keys avoid substring collisions with
+// numeric chunks inside UUIDs (《数据长什么样》).
 func requireNoStudentIDDetail(t *testing.T, detail string, studentIDs ...string) {
 	t.Helper()
 	if _, found := detailKeys(t, detail)["studentid"]; found {
@@ -260,17 +226,16 @@ func requireAuditAttribution(t *testing.T, rows []auditRecord, wantCount int, wa
 	}
 }
 
-// TestManagementWritesRejectNonAdminWithoutSideEffects is the P0-2 gate: every
+// TestManagementWritesRejectNonAdminWithoutSideEffects asserts every
 // non-ADMIN role is rejected on all five writes and nothing is persisted.
 func TestManagementWritesRejectNonAdminWithoutSideEffects(t *testing.T) {
 	st := testutil.NewOrgStack(t)
-	session := &fakeSession{}
-	module := newSecModule(t, st, session)
+	module := newSecModule(t, st)
 	calls := managementCalls(t)
 
 	for _, role := range []string{"STUDENT", "ASSISTANT", "TEACHER"} {
-		session.userID = seedUser(t, st, "sec_"+strings.ToLower(role), "越权者", role)
-		ctx := problem.WithTraceID(context.Background(), "req-sec-denied-"+strings.ToLower(role))
+		userID := seedUser(t, st, "sec_"+strings.ToLower(role), "越权者", role)
+		ctx := callerContext(t, st, userID, "req-sec-denied-"+strings.ToLower(role))
 		for _, call := range calls {
 			err := call.invoke(ctx, module.Private)
 			p := problem.AsError(err)
@@ -281,16 +246,16 @@ func TestManagementWritesRejectNonAdminWithoutSideEffects(t *testing.T) {
 	}
 
 	// No side effects: no class, no roster batch, no audit row (failures are not audited).
-	if n := countRows(t, st, "SELECT count(*) FROM org.classes"); n != 0 {
+	if n := st.CountRows(t, "SELECT count(*) FROM org.classes"); n != 0 {
 		t.Fatalf("classes after denied writes = %d, want 0", n)
 	}
-	if n := countRows(t, st, "SELECT count(*) FROM org.roster_imports"); n != 0 {
+	if n := st.CountRows(t, "SELECT count(*) FROM org.roster_imports"); n != 0 {
 		t.Fatalf("roster import logs after denied writes = %d, want 0", n)
 	}
-	if n := countRows(t, st, "SELECT count(*) FROM org.students"); n != 0 {
+	if n := st.CountRows(t, "SELECT count(*) FROM org.students"); n != 0 {
 		t.Fatalf("roster students after denied writes = %d, want 0", n)
 	}
-	if n := countRows(t, st, "SELECT count(*) FROM ops.operation_logs"); n != 0 {
+	if n := st.CountRows(t, "SELECT count(*) FROM ops.operation_logs"); n != 0 {
 		t.Fatalf("audit rows after denied writes = %d, want 0", n)
 	}
 }
@@ -300,11 +265,10 @@ func TestManagementWritesRejectNonAdminWithoutSideEffects(t *testing.T) {
 func TestManagementWritesAuditRealAdmin(t *testing.T) {
 	st := testutil.NewOrgStack(t)
 	adminID := seedUser(t, st, "sec_admin", "审计管理员", "ADMIN")
-	session := &fakeSession{userID: adminID}
-	module := newSecModule(t, st, session)
+	module := newSecModule(t, st)
 	h := module.Private
 	const requestID = "req-org-sec-admin"
-	ctx := problem.WithTraceID(context.Background(), requestID)
+	ctx := callerContext(t, st, adminID, requestID)
 
 	classA, err := h.PostClass(ctx, privateapi.PostClassRequestObject{
 		Body: &privateapi.PostClassJSONRequestBody{Type: privateapi.ClassTypeADMIN, Name: "SE-SEC-A"},
@@ -373,15 +337,14 @@ func TestManagementWritesAuditRealAdmin(t *testing.T) {
 	}
 }
 
-// TestClaimAuditDetailHasNoStudentID is the P1-1 gate: the claim-registration
+// TestClaimAuditDetailHasNoStudentID asserts the claim-registration
 // audit detail must not contain the student id, a name list or an email.
 func TestClaimAuditDetailHasNoStudentID(t *testing.T) {
 	st := testutil.NewOrgStack(t)
 	adminID := seedUser(t, st, "sec_admin", "审计管理员", "ADMIN")
-	session := &fakeSession{userID: adminID}
-	module := newSecModule(t, st, session)
+	module := newSecModule(t, st)
 	h := module.Private
-	ctx := problem.WithTraceID(context.Background(), "req-sec-claim")
+	ctx := callerContext(t, st, adminID, "req-sec-claim")
 
 	if _, err := h.PostRosterImport(ctx, privateapi.PostRosterImportRequestObject{
 		Body: rosterUpload(t, "ADMIN", "claim.csv", rosterCSV("2202506865", "张三", "SE-SEC-CLAIM")),
@@ -408,7 +371,7 @@ func TestClaimAuditDetailHasNoStudentID(t *testing.T) {
 	}
 	requireNoStudentIDDetail(t, rec.detail, "2202506865")
 
-	// P0-10 dedupe: the claim is ONE audit action (auth.claim-register, written
+	// Dedupe: the claim is ONE audit action (auth.claim-register, written
 	// by ORG after commit). IAM must not also write iam.student.register inside
 	// the same transaction.
 	if rows := queryAudit(t, st, "iam.student.register"); len(rows) != 0 {

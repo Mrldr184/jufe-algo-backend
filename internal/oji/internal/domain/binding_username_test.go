@@ -3,12 +3,14 @@ package domain_test
 // 牛客用户名的规范值（《用户与登录》 / 《数据从哪里来》）：抓取 URL 是
 // /acm/contest/profile/{uid}/practice-coding，所以「用户名」必须是数字 uid。
 // 绑定页允许直接粘贴个人主页链接（含尾随路径 / query），服务端取其中的数字 id
-// 落库；昵称、空串、超长都拒绝。其它平台保持 1..64 的不透明字符串。
+// 落库；昵称、空串、超长都拒绝。其它平台保持 trim 后的不透明 handle，但同样必须
+// 通过公开投影的 handle 规则（无空白/控制字符/BOM，力扣限字母数字下划线连字符）。
 
 import (
 	"strings"
 	"testing"
 
+	"jufe-algo/internal/ojcatalog"
 	"jufe-algo/internal/oji/internal/domain"
 	"jufe-algo/internal/platform/problem"
 )
@@ -115,9 +117,85 @@ func TestOtherPlatformsKeepOpaqueHandles(t *testing.T) {
 				t.Fatalf("NormalizeUsername(%s,%q) = %q，want %q（不得改写其它平台 handle）",
 					tc.platform, tc.input, got, tc.want)
 			}
+			if err := domain.ValidateUsername(tc.platform, tc.input); err != nil {
+				t.Fatalf("ValidateUsername(%s,%q) = %v，want nil", tc.platform, tc.input, err)
+			}
 		})
 	}
-	if err := domain.ValidateUsername("CODEFORCES", strings.Repeat("a", 65)); err == nil {
-		t.Fatal("其它平台仍应拒绝 65 字符")
+	_, err := domain.NormalizeUsername("CODEFORCES", strings.Repeat("a", 65))
+	boundary := problem.AsError(err)
+	if boundary == nil || boundary.Status != 400 || boundary.Code != problem.InvalidArgument ||
+		!strings.Contains(boundary.Detail, "1..64") {
+		t.Fatalf("65 字符绑定问题体 = %+v，want 400 INVALID_ARGUMENT 且说明 1..64", boundary)
+	}
+}
+
+func TestServerBindingsRejectDirtyHandles(t *testing.T) {
+	t.Parallel()
+	rejected := []struct {
+		name, platform, input, detailPart string
+	}{
+		{"codeforces internal space", "CODEFORCES", "bad name", "不允许"},
+		{"codeforces internal tab", "CODEFORCES", "bad\tname", "不允许"},
+		{"codeforces control", "CODEFORCES", "bad\x01name", "不允许"},
+		{"codeforces bom", "CODEFORCES", "\ufeffTourist", "不允许"},
+		{"codeforces overlong", "CODEFORCES", strings.Repeat("a", 65), "1..64"},
+		{"codeforces 33 emoji", "CODEFORCES", strings.Repeat("😀", 33), "1..64"},
+		{"leetcode slash", "LEETCODE", "lee/code", "不允许"},
+		{"leetcode dot", "LEETCODE", "lee.code", "不允许"},
+		{"leetcode space", "LEETCODE", "lee code", "不允许"},
+		{"leetcode non-ascii", "LEETCODE", "李扣", "不允许"},
+		{"leetcode overlong", "LEETCODE", strings.Repeat("b", 65), "1..64"},
+	}
+	for _, tc := range rejected {
+		tc := tc
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			_, err := domain.NormalizeUsername(tc.platform, tc.input)
+			boundary := problem.AsError(err)
+			if boundary == nil || boundary.Status != 400 || boundary.Code != problem.InvalidArgument ||
+				!strings.Contains(boundary.Detail, tc.detailPart) {
+				t.Fatalf("NormalizeUsername(%s,%q) 问题体 = %+v，want 400 INVALID_ARGUMENT 含 %q",
+					tc.platform, tc.input, boundary, tc.detailPart)
+			}
+			validateErr := domain.ValidateUsername(tc.platform, tc.input)
+			if validateBoundary := problem.AsError(validateErr); validateBoundary == nil ||
+				validateBoundary.Status != boundary.Status || validateBoundary.Code != boundary.Code ||
+				validateBoundary.Detail != boundary.Detail {
+				t.Fatalf("ValidateUsername(%s,%q) = %+v，与 NormalizeUsername %+v 不一致",
+					tc.platform, tc.input, validateBoundary, boundary)
+			}
+		})
+	}
+}
+
+func TestAcceptedHandlesStayVisibleToPublicProjection(t *testing.T) {
+	t.Parallel()
+	cases := []struct {
+		platform, input, want string
+	}{
+		{"CODEFORCES", "  Tourist  ", "Tourist"},
+		{"CODEFORCES", "pavel.k", "pavel.k"},
+		{"CODEFORCES", strings.Repeat("😀", 32), strings.Repeat("😀", 32)},
+		{"LEETCODE", "A-b_9", "A-b_9"},
+		{"NOWCODER", "  1234567  ", "1234567"},
+		{"NOWCODER", "https://ac.nowcoder.com/acm/contest/profile/24680/practice-coding", "24680"},
+	}
+	for _, tc := range cases {
+		tc := tc
+		t.Run(tc.platform+"/"+tc.input, func(t *testing.T) {
+			t.Parallel()
+			got, err := domain.NormalizeUsername(tc.platform, tc.input)
+			if err != nil || got != tc.want {
+				t.Fatalf("NormalizeUsername(%s,%q) = %q/%v，want %q", tc.platform, tc.input, got, err, tc.want)
+			}
+			if err := domain.ValidateUsername(tc.platform, tc.input); err != nil {
+				t.Fatalf("ValidateUsername(%s,%q) = %v，want nil", tc.platform, tc.input, err)
+			}
+			public, ok := ojcatalog.PublicHandle(tc.platform, got)
+			if !ok || public != tc.want {
+				t.Fatalf("写入 %q 后被 PublicHandle 隐藏：(%q,%v)", got, public, ok)
+			}
+		})
 	}
 }

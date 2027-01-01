@@ -15,7 +15,7 @@ const (
 	PermissionDenied      Code = "PERMISSION_DENIED"       // 403
 	CSRFFailed            Code = "CSRF_FAILED"             // 403
 	NotFound              Code = "NOT_FOUND"               // 404
-	MethodNotAllowed      Code = "METHOD_NOT_ALLOWED"      // 405  (I-24: 历史骨架已使用该码)
+	MethodNotAllowed      Code = "METHOD_NOT_ALLOWED"      // 405
 	NotAcceptable         Code = "NOT_ACCEPTABLE"          // 406
 	AlreadyExists         Code = "ALREADY_EXISTS"          // 409
 	FailedPrecondition    Code = "FAILED_PRECONDITION"     // 409

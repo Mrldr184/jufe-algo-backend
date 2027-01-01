@@ -59,7 +59,7 @@ func (j Judgement) Completed(userID string) bool {
 // ProblemRef is the lookup key shared with the OJD solved-keys port.
 func ProblemRef(platform, key string) string { return platform + "\x00" + key }
 
-// Aggregate is the only completion rule (R-W4-1): manual checks override the
+// Aggregate is the only completion rule: manual checks override the
 // automatic result; PROBLEM counts career AC (including before the start),
 // COUNT counts distinct window AC >= target, MANUAL never auto-completes.
 //

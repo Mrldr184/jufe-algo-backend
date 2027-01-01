@@ -17,18 +17,11 @@ import (
 // pattern as ORG's UserSummary).
 type UserSummary = iamapp.UserSummary
 
-// UserReader resolves the session user to role + display-name snapshot.
-// It is also the ADM-facing IAM directory: batch identity lookup plus the
-// name/username candidate search shared with sync-job filtering.
-type UserReader interface {
-	GetUsersByIDs(ctx context.Context, userIDs []string) ([]UserSummary, error)
-	SearchUsers(ctx context.Context, keyword string, limit int) ([]UserSummary, error)
-}
-
-// IDGenerator mints UUIDv7 primary keys (platform/ids in production).
-type IDGenerator interface {
-	New() (uuid.UUID, error)
-}
+// UserReader is the ADM-facing IAM directory: the shared batch identity lookup
+// plus the name/username candidate search shared with sync-job filtering. The
+// request's own operator is not looked up here — the platform router puts the
+// resolved principal in the request context.
+type UserReader = iamapp.UserSearchDirectory
 
 // OperationLog is one ops.operation_logs row. Detail is the stored JSON object.
 type OperationLog struct {
@@ -97,3 +90,37 @@ type SystemConfigRepo interface {
 	GetSystemConfig(ctx context.Context, key string) (SystemConfig, bool, error)
 	UpsertSystemConfig(ctx context.Context, in SystemConfigUpsert) (SystemConfig, error)
 }
+
+// System health port (ADM diagnostics).
+//
+// The shape mirrors the /healthz body fixed by 《用户与登录》, but it is declared here as
+// the domain's own DTO: the composition root adapts platform/httpapi.HealthResponse
+// onto it, so ADM never imports the HTTP layer and the probe logic keeps exactly one
+// implementation (httpapi.Snapshot).
+
+// HealthSnapshot is one system health reading.
+type HealthSnapshot struct {
+	Status           string
+	DB               string
+	MigrationVersion int64
+	MigrationOK      bool
+	RiverQueued      int64
+	Version          string
+	// Sources is the per-platform upstream freshness (《数据从哪里来》). The ADMIN endpoint
+	// carries it; /healthz does not (see httpapi.HealthDeps.Sources).
+	Sources []SourceHealth
+}
+
+// SourceHealth is one upstream data-source reading (oj.source_health).
+type SourceHealth struct {
+	Platform         string
+	Status           string
+	LastUpstreamAt   *time.Time
+	CheckedAt        *time.Time
+	ConsecutiveEmpty int
+	LastError        *string
+}
+
+// HealthProvider collects the current snapshot (implemented in cmd/server on top of
+// httpapi.Snapshot). A nil provider degrades to 503, never to a fabricated "ok".
+type HealthProvider func(ctx context.Context) HealthSnapshot

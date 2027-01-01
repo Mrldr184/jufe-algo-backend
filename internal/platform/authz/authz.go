@@ -6,8 +6,11 @@
 package authz
 
 import (
+	"context"
 	"fmt"
 	"sort"
+
+	"github.com/google/uuid"
 
 	"jufe-algo/internal/platform/problem"
 )
@@ -35,6 +38,16 @@ type Principal struct {
 	// stay readable after the user row is renamed or deleted. No policy reads it, so
 	// the zero value is valid (tests, system callers, unresolved identities).
 	Name string
+}
+
+// UserUUID parses the principal's user id. A malformed id is treated like an
+// anonymous caller (401) so use cases never run on a broken principal.
+func (p Principal) UserUUID() (uuid.UUID, error) {
+	id, err := uuid.Parse(p.UserID)
+	if err != nil {
+		return uuid.Nil, problem.ErrUnauthenticated("请先登录。")
+	}
+	return id, nil
 }
 
 // Attrs are the resource facts a constraint needs. Zero value means "none".
@@ -122,4 +135,22 @@ func Actions() []Action {
 	}
 	sort.Slice(actions, func(i, j int) bool { return actions[i] < actions[j] })
 	return actions
+}
+
+// principalKey is unexported so only this package can store or read the caller.
+type principalKey struct{}
+
+// WithPrincipal returns a context carrying the authenticated caller.
+func WithPrincipal(ctx context.Context, principal Principal) context.Context {
+	return context.WithValue(ctx, principalKey{}, principal)
+}
+
+// FromContext returns the authenticated caller, or the contract 401 when the
+// request never went through the private login gate.
+func FromContext(ctx context.Context) (Principal, error) {
+	principal, ok := ctx.Value(principalKey{}).(Principal)
+	if !ok || principal.UserID == "" {
+		return Principal{}, problem.ErrUnauthenticated("请先登录。")
+	}
+	return principal, nil
 }

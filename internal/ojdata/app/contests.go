@@ -11,6 +11,8 @@ import (
 
 	"jufe-algo/internal/ojdata/internal/domain"
 	"jufe-algo/internal/platform/problem"
+
+	"jufe-algo/internal/platform/clock"
 )
 
 // ContestService serves the contests list and the contest calendar.
@@ -21,7 +23,7 @@ type ContestService struct {
 }
 
 // NewContestService builds the contest/calendar use case.
-func NewContestService(contests ContestRepo, calendar CalendarRepo, clock Clock) *ContestService {
+func NewContestService(contests ContestRepo, calendar CalendarRepo, clock clock.Clock) *ContestService {
 	return &ContestService{contests: contests, calendar: calendar, now: clock.Now}
 }
 

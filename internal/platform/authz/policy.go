@@ -21,7 +21,7 @@ const (
 	// RosterRead is the admin roster read surface (import log list, template
 	// download and the student roster browse page).
 	// 《权限与可见性》 admin.roster is ADMIN-only, and the preview diff contains
-	// student_id + name + class (the P0 leak this action closes).
+	// student_id + name + class (the leak this action closes).
 	RosterRead             Action = "roster.read"
 	TeamCreateApply        Action = "team.create_apply"
 	TeamReview             Action = "team.review"
@@ -85,7 +85,7 @@ var policies = map[Action]map[Role]Constraint{
 	OJAccountBindSync:    {RoleStudent: Self, RoleAssistant: Self, RoleAdmin: Self, RoleTeacher: Deny},
 	OJAccountManageOther: {RoleStudent: Deny, RoleAssistant: Deny, RoleAdmin: Any, RoleTeacher: Deny},
 	TaskCreatePersonal:   {RoleStudent: Self, RoleAssistant: Self, RoleAdmin: Self, RoleTeacher: Self},
-	// 《权限与可见性》 (2026-12-14): 助教布置班级任务与管理员同权（不再限本人选课班）。
+	// 《权限与可见性》: 助教布置班级任务与管理员同权（不限本人选课班）。
 	TaskCreateClass: {RoleStudent: Deny, RoleAssistant: Any, RoleAdmin: Any, RoleTeacher: Any},
 	TaskCreateTeam:  {RoleStudent: SelfOrLeader, RoleAssistant: Any, RoleAdmin: Any, RoleTeacher: Any},
 	// task.update_archive covers every management write of one task — update,

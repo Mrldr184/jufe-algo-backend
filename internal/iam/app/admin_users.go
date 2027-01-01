@@ -1,6 +1,6 @@
 package app
 
-// Administrator user management (06 W2-06, 《用户与登录》).
+// Administrator user management (《用户与登录》).
 //
 // Protected rules implemented here (not only in the HTTP layer):
 //   - cannot modify own role/status                 -> 403
@@ -18,7 +18,9 @@ import (
 
 	"jufe-algo/internal/platform/audit"
 	"jufe-algo/internal/platform/authz"
+	"jufe-algo/internal/platform/clock"
 	"jufe-algo/internal/platform/problem"
+	"jufe-algo/internal/platform/tx"
 
 	"jufe-algo/internal/iam/internal/domain"
 )
@@ -41,16 +43,16 @@ type AdminUserService struct {
 	users  UserLookup
 	lister UserLister
 	writer UserWriter
-	tx     TxRunner
+	tx     tx.Runner
 	hasher PasswordHasher
-	clock  Clock
+	clock  clock.Clock
 	audit  audit.Writer
 	logger *slog.Logger
 }
 
 // NewAdminUserService builds the admin user management use case.
-func NewAdminUserService(users UserLookup, lister UserLister, writer UserWriter, tx TxRunner,
-	hasher PasswordHasher, clk Clock, auditWriter audit.Writer, logger *slog.Logger) *AdminUserService {
+func NewAdminUserService(users UserLookup, lister UserLister, writer UserWriter, tx tx.Runner,
+	hasher PasswordHasher, clk clock.Clock, auditWriter audit.Writer, logger *slog.Logger) *AdminUserService {
 	if logger == nil {
 		logger = slog.Default()
 	}
@@ -58,8 +60,8 @@ func NewAdminUserService(users UserLookup, lister UserLister, writer UserWriter,
 		hasher: hasher, clock: clk, audit: auditWriter, logger: logger}
 }
 
-// List returns one keyset page for administrators (staff read is W2-16+; the
-// admin surface is ADMIN-only per 《权限与可见性》 "admin.roster/classes/users/teams").
+// List returns one keyset page for administrators; the admin surface is
+// ADMIN-only per 《权限与可见性》 "admin.roster/classes/users/teams".
 func (s *AdminUserService) List(ctx context.Context, actor authz.Principal, filter ListFilter) (UserPage, error) {
 	if err := authz.Authorize(actor, authz.AdminRosterClassesUser, authz.Attrs{}); err != nil {
 		return UserPage{}, err

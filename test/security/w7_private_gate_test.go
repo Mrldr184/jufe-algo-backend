@@ -1,6 +1,6 @@
 package security_test
 
-// W7-04 / S9 — the real platform router order, not a hand-built chain.
+// The real platform router order, not a hand-built chain.
 //
 // The audit found test/security rebuilt the middleware chain by hand, which is how
 // the session_version gap once hid. These cases go through httpapi.NewRouterPlatform
@@ -12,7 +12,6 @@ package security_test
 
 import (
 	"context"
-	"encoding/json"
 	"io"
 	"log/slog"
 	"net/http"
@@ -21,14 +20,24 @@ import (
 
 	"github.com/alexedwards/scs/v2/memstore"
 
+	"jufe-algo/internal/platform/authz"
 	"jufe-algo/internal/platform/httpapi"
 	"jufe-algo/internal/platform/session"
+	"jufe-algo/test/testutil"
 )
 
 // staleVersions answers with a version that never matches the stamped session.
 type staleVersions struct{}
 
 func (staleVersions) SessionVersion(context.Context, string) (int, error) { return 99, nil }
+
+// anyPrincipal satisfies the router's principal guard: these cases only exercise
+// the gates before the handler, so the resolved role is irrelevant.
+type anyPrincipal struct{}
+
+func (anyPrincipal) Principal(_ context.Context, userID string) (authz.Principal, error) {
+	return authz.Principal{UserID: userID, Role: authz.RoleStudent}, nil
+}
 
 // gatedRouterFixture is one production router plus a logged-in (stale) session.
 type gatedRouterFixture struct {
@@ -45,9 +54,10 @@ func newGatedRouterFixture(t *testing.T) gatedRouterFixture {
 		Private: http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 			w.WriteHeader(http.StatusOK)
 		}),
-		Sessions: manager,
-		Versions: staleVersions{},
-		Logger:   logger,
+		Sessions:   manager,
+		Versions:   staleVersions{},
+		Principals: anyPrincipal{},
+		Logger:     logger,
 	})
 
 	var csrf string
@@ -73,7 +83,7 @@ func newGatedRouterFixture(t *testing.T) gatedRouterFixture {
 }
 
 // send runs one request, optionally carrying the session cookie and CSRF token.
-func (f gatedRouterFixture) send(t *testing.T, method, path string, withCookie, withToken bool) *httptest.ResponseRecorder {
+func (f gatedRouterFixture) send(t *testing.T, method, path string, withCookie, withToken bool) testutil.Response {
 	t.Helper()
 	request := httptest.NewRequest(method, path, nil)
 	if withCookie {
@@ -82,29 +92,13 @@ func (f gatedRouterFixture) send(t *testing.T, method, path string, withCookie, 
 	if withToken {
 		request.Header.Set(httpapi.CSRFHeaderName, f.csrf)
 	}
-	recorder := httptest.NewRecorder()
-	f.router.ServeHTTP(recorder, request)
-	return recorder
+	return testutil.Serve(t, f.router, request)
 }
 
 // requireGateProblem asserts status + problem+json + code.
-func requireGateProblem(t *testing.T, label string, recorder *httptest.ResponseRecorder, wantStatus int, wantCode string) {
+func requireGateProblem(t *testing.T, label string, resp testutil.Response, wantStatus int, wantCode string) {
 	t.Helper()
-	if recorder.Code != wantStatus {
-		t.Fatalf("%s = %d, want %d; body=%s", label, recorder.Code, wantStatus, recorder.Body.String())
-	}
-	if ct := recorder.Header().Get("Content-Type"); ct != "application/problem+json" {
-		t.Fatalf("%s Content-Type = %q, want application/problem+json", label, ct)
-	}
-	var payload struct {
-		Code string `json:"code"`
-	}
-	if err := json.Unmarshal(recorder.Body.Bytes(), &payload); err != nil {
-		t.Fatalf("%s body not JSON: %v (%s)", label, err, recorder.Body.String())
-	}
-	if payload.Code != wantCode {
-		t.Fatalf("%s code = %q, want %q; body=%s", label, payload.Code, wantCode, recorder.Body.String())
-	}
+	testutil.RequireProblemLabeled(t, label, resp, wantStatus, wantCode)
 }
 
 // TestPrivateLoginGateOnPlatformRouter pins the anonymous default on the private tree.

@@ -12,69 +12,19 @@ import (
 	"log/slog"
 	"net/http"
 	"net/http/httptest"
-	"sync"
 	"testing"
 	"time"
 
 	"jufe-algo/internal/platform/clock"
 	"jufe-algo/internal/platform/session"
+	"jufe-algo/test/testutil"
 )
 
-// clockStore is an scs.Store that expires rows against the injected clock, like
-// platform.sessions does with "WHERE expiry > now()".
-type clockStore struct {
-	mu      sync.Mutex
-	clk     *clock.Fixed
-	entries map[string]clockEntry
-}
-
-type clockEntry struct {
-	data   []byte
-	expiry time.Time
-}
-
-func newClockStore(clk *clock.Fixed) *clockStore {
-	return &clockStore{clk: clk, entries: make(map[string]clockEntry)}
-}
-
-func (s *clockStore) Delete(token string) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	delete(s.entries, session.TokenHash(token))
-	return nil
-}
-
-func (s *clockStore) Find(token string) ([]byte, bool, error) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	entry, ok := s.entries[session.TokenHash(token)]
-	if !ok || !entry.expiry.After(s.clk.Now()) {
-		return nil, false, nil
-	}
-	return entry.data, true, nil
-}
-
-func (s *clockStore) Commit(token string, data []byte, expiry time.Time) error {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	stored := make([]byte, len(data))
-	copy(stored, data)
-	s.entries[session.TokenHash(token)] = clockEntry{data: stored, expiry: expiry}
-	return nil
-}
-
-// entry reports what the store currently holds for one token.
-func (s *clockStore) entry(token string) (clockEntry, bool) {
-	s.mu.Lock()
-	defer s.mu.Unlock()
-	entry, ok := s.entries[session.TokenHash(token)]
-	return entry, ok
-}
-
-// sessionHarness runs the production middleware order over a clocked store.
+// sessionHarness runs the production middleware order over a hash-keyed store
+// that expires rows against the injected clock.
 type sessionHarness struct {
 	clk     *clock.Fixed
-	store   *clockStore
+	store   *testutil.MemStore
 	manager *session.Manager
 	csrf    string
 }
@@ -84,7 +34,7 @@ func newSessionHarness(t *testing.T) *sessionHarness {
 	// Start at the real wall clock: scs derives the cookie Max-Age from time.Until(),
 	// and the fake store compares against the injected clock.
 	clk := clock.NewFixed(time.Now().UTC().Truncate(time.Second))
-	store := newClockStore(clk)
+	store := testutil.NewMemStore(testutil.WithMemStoreClock(clk.Now), testutil.WithMemStoreKey(session.TokenHash))
 	manager := session.NewManager(store, session.Options{
 		CookieName: testCookieName,
 		Clock:      clk,
@@ -187,12 +137,12 @@ func TestRememberLoginIssuesSevenDayCookie(t *testing.T) {
 	if maxAge > session.RememberLifetime {
 		t.Fatalf("MaxAge = %v, must not exceed the %v absolute cap", maxAge, session.RememberLifetime)
 	}
-	entry, ok := h.store.entry(cookie.Value)
+	entry, ok := h.store.Entry(cookie.Value)
 	if !ok {
 		t.Fatal("remember session not stored")
 	}
-	if limit := h.clk.Now().Add(session.RememberLifetime); entry.expiry.After(limit) {
-		t.Fatalf("stored expiry = %v, must not exceed login+30d = %v", entry.expiry, limit)
+	if limit := h.clk.Now().Add(session.RememberLifetime); entry.Expires.After(limit) {
+		t.Fatalf("stored expiry = %v, must not exceed login+30d = %v", entry.Expires, limit)
 	}
 }
 
@@ -249,12 +199,12 @@ func TestOrdinarySlideIsCappedAtSevenDays(t *testing.T) {
 	if status := h.get(t, cookie); status != http.StatusOK {
 		t.Fatalf("active ordinary session status = %d, want 200", status)
 	}
-	entry, ok := h.store.entry(cookie.Value)
+	entry, ok := h.store.Entry(cookie.Value)
 	if !ok {
 		t.Fatal("ordinary session not stored")
 	}
-	if limit := loginAt.Add(session.SessionLifetime); entry.expiry.After(limit) {
-		t.Fatalf("stored expiry = %v, must not exceed login+7d = %v", entry.expiry, limit)
+	if limit := loginAt.Add(session.SessionLifetime); entry.Expires.After(limit) {
+		t.Fatalf("stored expiry = %v, must not exceed login+7d = %v", entry.Expires, limit)
 	}
 
 	// Past the cap the row is dead even though the user kept clicking.
@@ -275,10 +225,10 @@ func TestLoginRotatesTheTokenAndDropsTheOldRow(t *testing.T) {
 	if first.Value == second.Value {
 		t.Fatal("login must rotate the session token")
 	}
-	if _, ok := h.store.entry(first.Value); ok {
+	if _, ok := h.store.Entry(first.Value); ok {
 		t.Fatal("the pre-login token must be deleted from the store")
 	}
-	if _, ok := h.store.entry(second.Value); !ok {
+	if _, ok := h.store.Entry(second.Value); !ok {
 		t.Fatal("the rotated token must be stored")
 	}
 	if firstCSRF == h.csrf {
@@ -308,7 +258,7 @@ func TestRememberSessionStillRespectsSessionVersion(t *testing.T) {
 	if recorder.Code != http.StatusUnauthorized {
 		t.Fatalf("stale remember session status = %d, want 401", recorder.Code)
 	}
-	if _, ok := h.store.entry(cookie.Value); ok {
+	if _, ok := h.store.Entry(cookie.Value); ok {
 		t.Fatal("the revoked remember session must be destroyed server-side")
 	}
 }
@@ -368,9 +318,7 @@ func TestLogoutDestroysTheRememberSession(t *testing.T) {
 	if status := h.get(t, cookie); status != http.StatusUnauthorized {
 		t.Fatalf("after logout status = %d, want 401", status)
 	}
-	if _, ok := h.store.entry(cookie.Value); ok {
+	if _, ok := h.store.Entry(cookie.Value); ok {
 		t.Fatal("logout must delete the session row")
 	}
 }
-
-

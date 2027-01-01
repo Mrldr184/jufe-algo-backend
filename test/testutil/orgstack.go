@@ -32,7 +32,7 @@ import (
 // rows to exist (the real Argon2id hasher is used when SaltSource is nil).
 type uuidV7Generator struct{}
 
-// New implements iamapp.IDGenerator with UUIDv7, exactly like production.
+// New mints UUIDv7 like the production platform/ids generator.
 func (uuidV7Generator) New() (uuid.UUID, error) { return uuid.NewV7() }
 
 // OrgStack is the assembled IAM+ORG pair plus its database handle.
@@ -89,14 +89,8 @@ func newIAM(t *testing.T, database *db.DB, logger *slog.Logger) *iam.Module {
 	})
 }
 
-// anonymousSession satisfies ORG's required session port for stacks that only
-// exercise use cases directly (HTTP handlers are not built here).
-type anonymousSession struct{}
-
-// UserID reports "no session" — every direct use-case call passes its actor explicitly.
-func (anonymousSession) UserID(context.Context) string { return "" }
-
-// newOrg assembles ORG on top of the IAM ports.
+// newOrg assembles ORG on top of the IAM ports. HTTP handlers are not exercised
+// here: every direct use-case call passes its actor explicitly.
 func newOrg(t *testing.T, database *db.DB, iamModule *iam.Module, logger *slog.Logger) *org.Module {
 	t.Helper()
 	return org.New(org.Deps{
@@ -109,8 +103,35 @@ func newOrg(t *testing.T, database *db.DB, iamModule *iam.Module, logger *slog.L
 		Registrar:  iamModule.Registration,
 		// ADMIN roster imports sync claimed users' display names in the same tx.
 		NameSyncer: iamModule.NameSync,
-		Sessions:   anonymousSession{},
 	})
+}
+
+// CountRows runs a scalar integer query against the stack database.
+func (s *OrgStack) CountRows(t *testing.T, query string, args ...any) int {
+	t.Helper()
+	var n int
+	if err := s.DB.Pool().QueryRow(context.Background(), query, args...).Scan(&n); err != nil {
+		t.Fatalf("count query %q: %v", query, err)
+	}
+	return n
+}
+
+// ScalarString runs a scalar text query against the stack database.
+func (s *OrgStack) ScalarString(t *testing.T, query string, args ...any) string {
+	t.Helper()
+	var out string
+	if err := s.DB.Pool().QueryRow(context.Background(), query, args...).Scan(&out); err != nil {
+		t.Fatalf("scalar query %q: %v", query, err)
+	}
+	return out
+}
+
+// Exec runs one statement against the stack database.
+func (s *OrgStack) Exec(t *testing.T, query string, args ...any) {
+	t.Helper()
+	if _, err := s.DB.Pool().Exec(context.Background(), query, args...); err != nil {
+		t.Fatalf("exec %q: %v", query, err)
+	}
 }
 
 // stubConfig is an empty ops.system_configs reader (teacher invite code absent).

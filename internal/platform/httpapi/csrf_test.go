@@ -173,7 +173,7 @@ func TestCSRFCrossOriginRejected(t *testing.T) {
 	assertCode(t, recorder.Body.String(), problem.CSRFFailed)
 }
 
-// TestCrossOriginLayerAllowsSafeMethods documents I-33: net/http's guard is NOT
+// TestCrossOriginLayerAllowsSafeMethods documents: net/http's guard is NOT
 // the CSRF protection, safe methods always pass. The double submit above is what
 // actually protects state changes.
 func TestCrossOriginLayerAllowsSafeMethods(t *testing.T) {

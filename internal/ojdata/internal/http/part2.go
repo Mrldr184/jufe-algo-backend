@@ -19,7 +19,7 @@ import (
 
 // GetRankings implements GET /api/rankings (read-model snapshot).
 func (h *Handler) GetRankings(ctx context.Context, request privateapi.GetRankingsRequestObject) (privateapi.GetRankingsResponseObject, error) {
-	principal, err := h.principal(ctx)
+	principal, err := requestPrincipal(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -69,7 +69,7 @@ func (h *Handler) GetRankings(ctx context.Context, request privateapi.GetRanking
 
 // GetContests implements GET /api/contests.
 func (h *Handler) GetContests(ctx context.Context, request privateapi.GetContestsRequestObject) (privateapi.GetContestsResponseObject, error) {
-	principal, err := h.principal(ctx)
+	principal, err := requestPrincipal(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -135,7 +135,7 @@ func contestQueryFromRequest(principal app.Principal, params privateapi.GetConte
 // resolveCalendarLimit validates the requested page size against the contract
 // bound for GET /api/contest-calendar (limit 1..200, default 50). Out-of-range
 // values (including an explicit 0) are rejected, never clamped or treated as
-// absent (Zalando 160; R30-6); only nil (omitted) takes the default.
+// absent (Zalando 160); only nil (omitted) takes the default.
 func resolveCalendarLimit(raw *int) (int, error) {
 	limits := httpkit.Limits{Default: app.CalendarDefaultLimit, Max: app.CalendarMaxLimit}
 	return limits.ResolveOptional(raw)
@@ -143,7 +143,7 @@ func resolveCalendarLimit(raw *int) (int, error) {
 
 // GetContestCalendar implements GET /api/contest-calendar.
 func (h *Handler) GetContestCalendar(ctx context.Context, request privateapi.GetContestCalendarRequestObject) (privateapi.GetContestCalendarResponseObject, error) {
-	principal, err := h.principal(ctx)
+	principal, err := requestPrincipal(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -213,7 +213,7 @@ func mapRankingRows(rows []app.RankingRow) []privateapi.RankingRow {
 }
 
 func mapRankingRow(row app.RankingRow) privateapi.RankingRow {
-	item := privateapi.RankingRow{Rank: row.Rank, UserId: uuidOf(row.UserID),
+	item := privateapi.RankingRow{Rank: row.Rank, UserId: httpkit.MustUUID(row.UserID),
 		Username: row.Username, Name: row.Name, Role: privateapi.UserRole(row.Role),
 		Score: int(row.Score), ClassName: row.ClassName, TeamName: row.TeamName,
 		LastSubmitAt: row.LastSubmit}
@@ -239,7 +239,7 @@ func mapContests(items []app.ContestItem) []privateapi.Contest {
 	out := make([]privateapi.Contest, 0, len(items))
 	for _, item := range items {
 		row := item.Row
-		contest := privateapi.Contest{Id: uuidOf(row.ID), Platform: privateapi.Platform(row.Platform),
+		contest := privateapi.Contest{Id: httpkit.MustUUID(row.ID), Platform: privateapi.Platform(row.Platform),
 			ExternalContestId: &row.ExternalContestID, Name: row.Name, Url: &row.URL,
 			StartAt: row.StartAt, EndAt: row.EndAt, Phase: privateapi.ContestPhase(item.Phase),
 			OfficialRankAvailable: false}
@@ -262,7 +262,7 @@ func mapCalendar(entries []app.CalendarEntry, now time.Time) []privateapi.Calend
 	out := make([]privateapi.CalendarEntry, 0, len(entries))
 	for _, entry := range entries {
 		duration := int(entry.DurationSeconds)
-		out = append(out, privateapi.CalendarEntry{Id: uuidOf(entry.ID),
+		out = append(out, privateapi.CalendarEntry{Id: httpkit.MustUUID(entry.ID),
 			Platform:          privateapi.Platform(entry.Platform),
 			ExternalContestId: entry.ExternalContestID, Title: entry.Title, Url: &entry.URL,
 			StartAt: entry.StartAt, EndAt: entry.EndAt, DurationSeconds: &duration,

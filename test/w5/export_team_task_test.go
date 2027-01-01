@@ -1,6 +1,6 @@
 package w5_test
 
-// TEAM/TASK 导出目标（W5-04/05）独立测试：从 《任务》 与
+// TEAM/TASK 导出目标：从 《任务》 与
 // private.yaml 的 export-jobs 段推导。全部走真实 PG + 模块构造函数 + 真实
 // 跨域 Reader；只用 SQL 造事实（team/task 行、班级成员），不替身 Reader。
 //
@@ -149,12 +149,9 @@ func downloadZip(t *testing.T, s *w5Stack, owner, jobID string) map[string][]byt
 	return entries
 }
 
-// exportFilename decodes the RFC 5987 download name of one artifact.
-func exportFilename(t *testing.T, s *w5Stack, owner, jobID string) string {
+// decodeFilenameStar decodes the RFC 5987 filename* parameter of a Content-Disposition header.
+func decodeFilenameStar(t *testing.T, disposition string) string {
 	t.Helper()
-	resp := s.get(t, filePath(jobID), owner)
-	requireStatus(t, resp, http.StatusOK)
-	disposition := resp.Header.Get("Content-Disposition")
 	const marker = "filename*=UTF-8''"
 	index := strings.Index(disposition, marker)
 	if index < 0 {
@@ -165,6 +162,23 @@ func exportFilename(t *testing.T, s *w5Stack, owner, jobID string) string {
 		t.Fatalf("decode filename*: %v", err)
 	}
 	return decoded
+}
+
+// exportFilename decodes the RFC 5987 download name of one artifact.
+func exportFilename(t *testing.T, s *w5Stack, owner, jobID string) string {
+	t.Helper()
+	resp := s.get(t, filePath(jobID), owner)
+	requireStatus(t, resp, http.StatusOK)
+	return decodeFilenameStar(t, resp.Header.Get("Content-Disposition"))
+}
+
+// mapKeys returns the keys of a map for failure messages.
+func mapKeys(values map[string]string) []string {
+	keys := make([]string, 0, len(values))
+	for key := range values {
+		keys = append(keys, key)
+	}
+	return keys
 }
 
 // requireW5ZipMember asserts BOM + header + expected data-row count.
@@ -192,7 +206,7 @@ func requireW5ZipMember(t *testing.T, entries map[string][]byte, name string, da
 
 // TestExportTeam covers 《导出》/8 and : TEAM -> 202 ZIP with exactly one
 // file per current member, idempotent replay of the same job (audited as
-// idempotentReplay=true, W5-R10(g)), and one succeed audit row.
+// idempotentReplay=true, and one succeed audit row.
 func TestExportTeam(t *testing.T) {
 	s := newW5Stack(t)
 	admin := s.seedUser(t, "ADMIN", "团队导出管理员", "exp_team_admin", nil)
@@ -233,7 +247,7 @@ func TestExportTeam(t *testing.T) {
 	requireW5ZipMember(t, entries, "2202500103-王五.csv", 0, exportCSVHeader)
 
 	// 创建 + 同键重放各一条 export.job.create：重放没有新建行，所以必须自报
-	// idempotentReplay=true，否则审计在说谎（W5-R10(g)）。
+	// idempotentReplay=true，否则审计在说谎。
 	createLogs := s.operationLogs(t, "export.job.create", jobID)
 	if len(createLogs) != 2 {
 		t.Fatalf("export.job.create audit rows = %d, want 2 (create + replay)", len(createLogs))
@@ -339,7 +353,7 @@ func TestExportTaskArchivedSnapshot(t *testing.T) {
 	}
 }
 
-// TestExportTeamTaskAuthorizationAndTargets covers the W5 security ruling:
+// TestExportTeamTaskAuthorizationAndTargets covers the security ruling:
 // ASSISTANT is always 403 for TEAM/TASK, missing/dissolved targets are 403 (no
 // existence leak), and empty/oversized TEAM scopes are 422.
 func TestExportTeamTaskAuthorizationAndTargets(t *testing.T) {

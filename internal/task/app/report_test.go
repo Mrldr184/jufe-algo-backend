@@ -4,6 +4,8 @@ import (
 	"context"
 	"testing"
 	"time"
+
+	"jufe-algo/internal/platform/authz"
 )
 
 type reportStoreStub struct {
@@ -21,11 +23,11 @@ func (s *reportStoreStub) DueTasks(context.Context, time.Time, time.Time) ([]Rep
 }
 
 type reportStatsStub struct {
-	actor Actor
+	actor authz.Principal
 	ids   []string
 }
 
-func (s *reportStatsStub) Statistics(_ context.Context, actor Actor, taskID string) (TaskStatistics, error) {
+func (s *reportStatsStub) Statistics(_ context.Context, actor authz.Principal, taskID string) (TaskStatistics, error) {
 	s.actor = actor
 	s.ids = append(s.ids, taskID)
 	return TaskStatistics{TotalMembers: 5, CompletedMembers: 2}, nil
@@ -34,7 +36,7 @@ func (s *reportStatsStub) Statistics(_ context.Context, actor Actor, taskID stri
 func TestReportTasksUsesRealActorAndStatistics(t *testing.T) {
 	store := &reportStoreStub{counts: ReportTasksData{TasksCreated: 3, TasksDue: 2}, due: []ReportDueTaskRow{{ID: "task-1", Title: "T", Status: "ACTIVE", DueAt: time.Now()}}}
 	stats := &reportStatsStub{}
-	actor := Actor{ID: "admin-1", Name: "管理员", Role: "ADMIN", RequestID: "req"}
+	actor := authz.Principal{UserID: "admin-1", Name: "管理员", Role: authz.RoleAdmin}
 	got, err := NewReportService(store, stats).ReportTasks(context.Background(), actor, time.Time{}, time.Time{})
 	if err != nil {
 		t.Fatal(err)

@@ -1,6 +1,6 @@
 package app
 
-// Team statistics (W3b-02, 《统计怎么算》 team_stats  #3).
+// Team statistics (《统计怎么算》 team_stats #3).
 //
 // Data path: TEAM identity/membership comes from the TEAM domain; per-member AC
 // and this-week AC come from the ranking read model (RankTeam SQL) so the numbers
@@ -11,6 +11,8 @@ import (
 	"time"
 
 	"jufe-algo/internal/platform/problem"
+
+	"jufe-algo/internal/platform/clock"
 )
 
 // TeamBrief is the minimal team projection needed by stats.
@@ -48,11 +50,11 @@ type TeamRanking interface {
 type TeamStatsService struct {
 	teams   TeamLookup
 	ranking TeamRanking
-	clock   Clock
+	clock   clock.Clock
 }
 
 // NewTeamStatsService wires the team stats service.
-func NewTeamStatsService(teams TeamLookup, ranking TeamRanking, clock Clock) *TeamStatsService {
+func NewTeamStatsService(teams TeamLookup, ranking TeamRanking, clock clock.Clock) *TeamStatsService {
 	return &TeamStatsService{teams: teams, ranking: ranking, clock: clock}
 }
 

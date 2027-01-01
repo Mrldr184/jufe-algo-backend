@@ -73,7 +73,7 @@ func toAPIRosterImport(log orgapp.RosterImport) (privateapi.RosterImport, error)
 // and this handler render identical status/code.
 //
 // The roster parser reports an unsupported extension as a transport-level
-// media-type error (R43): it is mapped to 415 UNSUPPORTED_MEDIA_TYPE here, not
+// media-type error: it is mapped to 415 UNSUPPORTED_MEDIA_TYPE here, not
 // through the domain-code switch (which would render it as 400).
 func mapDomainError(err error) error {
 	var unsupported *parser.UnsupportedMediaTypeError
@@ -81,13 +81,6 @@ func mapDomainError(err error) error {
 		return problem.New(problem.UnsupportedMediaType, err.Error())
 	}
 	return orgapp.AsProblem(err)
-}
-
-func derefString(value *string) string {
-	if value == nil {
-		return ""
-	}
-	return strings.TrimSpace(*value)
 }
 
 func firstNonEmpty(value *string, fallback string) string {

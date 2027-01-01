@@ -1,6 +1,6 @@
 package http
 
-// R43: a roster upload with an unsupported extension is a media-type error. The
+// A roster upload with an unsupported extension is a media-type error. The
 // ORG HTTP boundary must render 415 UNSUPPORTED_MEDIA_TYPE (contract declares
 // the 415 problem response for postRosterImport), not 400 INVALID_ARGUMENT.
 

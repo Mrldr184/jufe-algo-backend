@@ -46,7 +46,7 @@ func TestAuthorizeCreateAssistantScopeIsElectiveOnly(t *testing.T) {
 	classInput := func(target uuid.UUID) domain.CreateInput {
 		return domain.CreateInput{TargetType: domain.TargetClass, TargetID: &target, Format: domain.FormatCSV}
 	}
-	assistant := Actor{ID: assistantID, Role: authz.RoleAssistant}
+	assistant := authz.Principal{UserID: assistantID.String(), Role: authz.RoleAssistant}
 
 	t.Run("own elective class is allowed", func(t *testing.T) {
 		stub := &stubOrg{org: UserOrg{AdminClassID: adminClassID.String(), ElectiveClassID: electiveID.String()}}
@@ -95,7 +95,7 @@ func TestAuthorizeCreateAssistantScopeIsElectiveOnly(t *testing.T) {
 	t.Run("admin and teacher are not restricted", func(t *testing.T) {
 		for _, role := range []authz.Role{authz.RoleAdmin, authz.RoleTeacher} {
 			service := &Service{deps: Deps{}}
-			actor := Actor{ID: uuid.New(), Role: role}
+			actor := authz.Principal{UserID: uuid.NewString(), Role: role}
 			if err := service.authorizeCreate(context.Background(), actor, classInput(adminClassID)); err != nil {
 				t.Fatalf("%s class export = %v, want allowed", role, err)
 			}
@@ -104,7 +104,7 @@ func TestAuthorizeCreateAssistantScopeIsElectiveOnly(t *testing.T) {
 
 	t.Run("student class export is denied", func(t *testing.T) {
 		service := &Service{deps: Deps{}}
-		actor := Actor{ID: uuid.New(), Role: authz.RoleStudent}
+		actor := authz.Principal{UserID: uuid.NewString(), Role: authz.RoleStudent}
 		err := service.authorizeCreate(context.Background(), actor, classInput(adminClassID))
 		if statusOf(err) != 403 {
 			t.Fatalf("student class export = %v, want 403", err)
@@ -119,7 +119,7 @@ func statusOf(err error) int {
 	return 0
 }
 
-// TestAuthorizeCreateTeamTaskIsStaffOnly pins the W5-04/05 security ruling:
+// TestAuthorizeCreateTeamTaskIsStaffOnly pins the security ruling:
 // TEAM/TASK targets never resolve an assistant's class scope, so an ASSISTANT is
 // always denied; ADMIN/TEACHER pass the policy table's Any constraint and STUDENT
 // stays denied.
@@ -129,13 +129,13 @@ func TestAuthorizeCreateTeamTaskIsStaffOnly(t *testing.T) {
 		in := domain.CreateInput{TargetType: target, TargetID: &targetID, Format: domain.FormatCSV}
 		cases := []struct {
 			name   string
-			actor  Actor
+			actor  authz.Principal
 			status int // 0 = allowed
 		}{
-			{"assistant denied", Actor{ID: uuid.New(), Role: authz.RoleAssistant}, 403},
-			{"student denied", Actor{ID: uuid.New(), Role: authz.RoleStudent}, 403},
-			{"admin allowed", Actor{ID: uuid.New(), Role: authz.RoleAdmin}, 0},
-			{"teacher allowed", Actor{ID: uuid.New(), Role: authz.RoleTeacher}, 0},
+			{"assistant denied", authz.Principal{UserID: uuid.NewString(), Role: authz.RoleAssistant}, 403},
+			{"student denied", authz.Principal{UserID: uuid.NewString(), Role: authz.RoleStudent}, 403},
+			{"admin allowed", authz.Principal{UserID: uuid.NewString(), Role: authz.RoleAdmin}, 0},
+			{"teacher allowed", authz.Principal{UserID: uuid.NewString(), Role: authz.RoleTeacher}, 0},
 		}
 		for _, tc := range cases {
 			t.Run(string(target)+"/"+tc.name, func(t *testing.T) {
@@ -152,5 +152,54 @@ func TestAuthorizeCreateTeamTaskIsStaffOnly(t *testing.T) {
 				}
 			})
 		}
+	}
+}
+
+// TestMalformedPrincipalRejectedAsUnauthenticated preserves the old HTTP-layer
+// 401 for a non-UUID caller id across every actor-taking use case.
+func TestMalformedPrincipalRejectedAsUnauthenticated(t *testing.T) {
+	service := &Service{deps: Deps{}}
+	ctx := context.Background()
+	bad := authz.Principal{UserID: "not-a-uuid", Role: authz.RoleStudent}
+	calls := []struct {
+		name string
+		call func() error
+	}{
+		{"Create", func() error { _, err := service.Create(ctx, bad, domain.CreateInput{}); return err }},
+		{"Replay", func() error { _, err := service.Replay(ctx, bad, uuid.New()); return err }},
+		{"List", func() error { _, err := service.List(ctx, bad, nil, 20); return err }},
+		{"Get", func() error { _, err := service.Get(ctx, bad, uuid.New()); return err }},
+		{"Download", func() error { _, err := service.Download(ctx, bad, uuid.New()); return err }},
+	}
+	for _, tc := range calls {
+		if err := tc.call(); statusOf(err) != 401 {
+			t.Fatalf("%s error = %v, want 401", tc.name, err)
+		}
+	}
+}
+
+func TestListRejectsOutOfRangeLimit(t *testing.T) {
+	service := &Service{deps: Deps{}}
+	actor := authz.Principal{UserID: uuid.NewString(), Role: authz.RoleStudent}
+	for _, limit := range []int{-1, 0, 101} {
+		_, err := service.List(context.Background(), actor, nil, limit)
+		payload := problem.FromError(err)
+		if payload.Status != 400 || payload.Code != problem.InvalidArgument ||
+			payload.Detail != "limit 必须在 1..100 之间。" {
+			t.Fatalf("limit=%d error = %d/%s/%q, want 400/INVALID_ARGUMENT",
+				limit, payload.Status, payload.Code, payload.Detail)
+		}
+	}
+}
+
+func TestIdentifyRejectsMalformedOrUnwired(t *testing.T) {
+	service := &Service{deps: Deps{}}
+	_, err := service.Identify(context.Background(), "not-a-uuid")
+	if p := problem.FromError(err); p.Status != 401 || p.Code != problem.Unauthenticated || p.Detail != "请先登录。" {
+		t.Fatalf("malformed user id = %d/%s/%q, want 401/UNAUTHENTICATED", p.Status, p.Code, p.Detail)
+	}
+	_, err = service.Identify(context.Background(), uuid.NewString())
+	if p := problem.FromError(err); p.Status != 500 || p.Code != problem.Internal {
+		t.Fatalf("unwired identity reader = %d/%s, want 500/INTERNAL", p.Status, p.Code)
 	}
 }

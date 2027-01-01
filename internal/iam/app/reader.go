@@ -1,18 +1,21 @@
 package app
 
-// Cross-domain read port: ORG resolves student numbers to user ids during roster
-// imports (名单导入) without touching the iam schema itself (ADR-007).
-
 import (
 	"context"
 	"fmt"
 	"strings"
+	"time"
 	"unicode"
 	"unicode/utf8"
 
 	"github.com/google/uuid"
+
+	"jufe-algo/internal/platform/authz"
 	"jufe-algo/internal/platform/problem"
 )
+
+// Cross-domain read port: ORG resolves student numbers to user ids during roster
+// imports (名单导入) without touching the iam schema itself (ADR-007).
 
 // StudentIDLookup is the repo-side port (batched queries only, no N+1).
 type StudentIDLookup interface {
@@ -45,6 +48,20 @@ type UserSummary struct {
 	Role      string
 	Status    string
 	AvatarURL string
+}
+
+// UserDirectory is IAM's cross-domain batch read port for public user summaries.
+// Cross-domain consumers depend on this one shared interface instead of declaring
+// identical copies; *Reader implements it.
+type UserDirectory interface {
+	GetUsersByIDs(ctx context.Context, userIDs []string) ([]UserSummary, error)
+}
+
+// UserSearchDirectory extends UserDirectory with the name/username candidate
+// search used by admin filters and sync-job user resolution.
+type UserSearchDirectory interface {
+	UserDirectory
+	SearchUsers(ctx context.Context, keyword string, limit int) ([]UserSummary, error)
 }
 
 // Reader is IAM's cross-domain read surface. ORG depends on the narrow method set
@@ -201,4 +218,51 @@ func (r *Reader) GetActiveUserIDs(ctx context.Context) ([]uuid.UUID, error) {
 // mismatch (password change, admin reset, disable, delete) invalidates the session.
 func (r *Reader) SessionVersion(ctx context.Context, userID string) (int, error) {
 	return r.users.SessionVersion(ctx, userID)
+}
+
+// Principal implements platform/httpapi.PrincipalSource: the role and the audit
+// display-name snapshot come from the account row, never from the client. A
+// session whose user row is gone (deleted, or never a valid id) is simply
+// unauthenticated; a row that is not the requested account is never trusted.
+func (r *Reader) Principal(ctx context.Context, userID string) (authz.Principal, error) {
+	users, err := r.GetUsersByIDs(ctx, []string{userID})
+	if err != nil {
+		return authz.Principal{}, err
+	}
+	if len(users) == 0 || users[0].ID != userID {
+		return authz.Principal{}, problem.ErrUnauthenticated("请先登录。")
+	}
+	user := users[0]
+	name := user.Name
+	if name == "" {
+		name = user.Username
+	}
+	return authz.Principal{UserID: user.ID, Role: authz.Role(user.Role), Name: name}, nil
+}
+
+// ReportStructure is IAM's read-only account projection for the admin period report.
+type ReportStructure struct {
+	AccountsTotal, EligibleMembers                                    int64
+	ExcludedDeleted, ExcludedTest, ExcludedTeacher, ExcludedNonActive int64
+	NewMembers                                                        int64
+	RoleStudent, RoleAssistant, RoleAdmin, RoleTeacher                int64
+}
+
+// ReportStore is the tx-aware persistence seam owned by IAM.
+type ReportStore interface {
+	ReportStructure(ctx context.Context, from, to time.Time) (ReportStructure, error)
+	EligibleUserIDs(ctx context.Context) ([]string, error)
+}
+
+// ReportService exposes IAM's report read surface to the ADM orchestrator.
+type ReportService struct{ store ReportStore }
+
+func NewReportService(store ReportStore) *ReportService { return &ReportService{store: store} }
+
+func (s *ReportService) ReportStructure(ctx context.Context, from, to time.Time) (ReportStructure, error) {
+	return s.store.ReportStructure(ctx, from, to)
+}
+
+func (s *ReportService) EligibleUserIDs(ctx context.Context) ([]string, error) {
+	return s.store.EligibleUserIDs(ctx)
 }

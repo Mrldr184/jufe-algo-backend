@@ -21,7 +21,6 @@ import (
 
 	"jufe-algo/internal/iam/app"
 	"jufe-algo/internal/iam/internal/domain"
-	"jufe-algo/internal/platform/tx"
 )
 
 type regFakeUsers struct{}
@@ -66,7 +65,6 @@ func (w *regFakeWriter) SoftDelete(context.Context, string, time.Time) error {
 type regFakeTx struct{}
 
 func (regFakeTx) WithTx(ctx context.Context, fn func(context.Context) error) error { return fn(ctx) }
-func (regFakeTx) AfterCommit(context.Context, tx.Hook) error                       { return nil }
 
 type regFakeIDs struct{}
 
@@ -78,7 +76,8 @@ func (regFakeHasher) Hash(password string) (string, error) { return "hashed:" + 
 
 type regFakeClock struct{ now time.Time }
 
-func (c regFakeClock) Now() time.Time { return c.now }
+func (c regFakeClock) Now() time.Time                  { return c.now }
+func (c regFakeClock) Since(t time.Time) time.Duration { return c.Now().Sub(t) }
 
 type regFakeInvites struct{ code string }
 

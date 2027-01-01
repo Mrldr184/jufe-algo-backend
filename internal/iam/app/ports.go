@@ -1,20 +1,18 @@
 package app
 
+import (
+	"context"
+	"time"
+
+	"jufe-algo/internal/platform/configreader"
+)
+
 // Ports shared by the IAM use cases. They are narrow interfaces so every use
 // case is unit-testable with a fake repo (《测试怎么做》: 单实现接口只允许作为测试 seam
 // 或跨域 app 边界；these are internal ports, one fake per test file).
 //
 // The repo adapter is transaction-aware: it resolves the ambient pgx.Tx from the
 // context on every call, so a use case never passes a tx explicitly (《代码怎么组织》).
-
-import (
-	"context"
-	"time"
-
-	"github.com/google/uuid"
-
-	"jufe-algo/internal/platform/tx"
-)
 
 // UserLookup loads single users by id / username / student_id for the new
 // registration/profile/admin use cases. (login.go keeps its own narrower
@@ -80,19 +78,46 @@ type ListCursor struct {
 	ID        string
 }
 
-// TxRunner runs a unit of work in one transaction and registers post-commit
-// hooks (implemented by platform/db.DB).
-type TxRunner interface {
-	WithTx(ctx context.Context, fn func(context.Context) error) error
-	AfterCommit(ctx context.Context, fn tx.Hook) error
+// Cross-domain read port used by IAM (invite codes live in ops.system_configs,
+// read through the ADM Reader rather than touching the ops schema directly).
+
+// ConfigReader is the ops.system_configs read port (implemented by internal/adm).
+type ConfigReader = configreader.Reader
+
+// ErrConfigNotFound re-exports configreader.ErrNotFound so callers can branch
+// without importing the platform package (narrow seam for tests).
+var ErrConfigNotFound = configreader.ErrNotFound
+
+// Roster name projection (《班级与名单》): the ADMIN roster is the single source
+// of display names. ORG calls this inside its import transaction, after mapping
+// student numbers to claimed accounts; ELECTIVE imports never call it.
+//
+// There is deliberately no per-user "rename" API: a name can only change through
+// an ADMIN roster import.
+
+// UserNameWriter is the repo-side port for the batch rename.
+type UserNameWriter interface {
+	UpdateNames(ctx context.Context, updates map[string]string) (int64, error)
 }
 
-// IDGenerator mints UUIDv7 ids (implemented by platform/ids.Generator).
-type IDGenerator interface {
-	New() (uuid.UUID, error)
+// NameSyncer implements ORG's cross-domain UserNameSyncer port.
+type NameSyncer struct {
+	writer UserNameWriter
 }
 
-// Clock is the injectable time source (implemented by platform/clock).
-type Clock interface {
-	Now() time.Time
+// NewNameSyncer wires the roster name projection.
+func NewNameSyncer(writer UserNameWriter) *NameSyncer {
+	return &NameSyncer{writer: writer}
+}
+
+// SyncNamesFromRoster sets each claimed account's name from the ADMIN roster.
+//
+// The map is userID -> roster name. It joins the caller's transaction (the repo
+// resolves the ambient tx), so a failed import also rolls the names back.
+func (s *NameSyncer) SyncNamesFromRoster(ctx context.Context, updates map[string]string) error {
+	if len(updates) == 0 {
+		return nil
+	}
+	_, err := s.writer.UpdateNames(ctx, updates)
+	return err
 }

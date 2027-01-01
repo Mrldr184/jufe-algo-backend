@@ -1,12 +1,12 @@
 package main
 
-// River 装配与周期作业测试（W3b-03/06、W3c-08/10）。
+// River 装配与周期作业测试。
 //
 // 覆盖的验收点：
 //   · worker kind 只注册一次（重复注册 River 会 panic，这里是确定性的回归网）；
 //   · 周期作业 ID 不重复（River 的 PeriodicJobBundle.AddMany 遇到重复 ID 直接 panic，
 //     buildPeriodicJobs 把它降级成可返回的错误）；
-//   · 赛历调度落在旧 v1 的事实上（每小时第 20 分 / 每 6 小时第 25 分）；
+//   · 赛历调度：每小时第 20 分 / 每 6 小时第 25 分；
 //   · 首轮/在跑作业可取消（worker 把 ctx 取消如实上抛，不吞掉）。
 
 import (
@@ -268,8 +268,9 @@ func TestWorkersFailLoudlyWithoutRunner(t *testing.T) {
 // fixedWiringClock is the injected clock the worker must pass to the sweeper.
 type fixedWiringClock struct{ now time.Time }
 
-// Now implements app.Clock.
-func (c fixedWiringClock) Now() time.Time { return c.now }
+// Now implements clock.Clock.
+func (c fixedWiringClock) Now() time.Time                  { return c.now }
+func (c fixedWiringClock) Since(t time.Time) time.Duration { return c.Now().Sub(t) }
 
 // fakeExpireRunner records sync-job expiry sweeps.
 type fakeExpireRunner struct {
@@ -356,7 +357,7 @@ func TestScanPeriodicJobRunsOnStart(t *testing.T) {
 
 // TestStartupFetchSwitch covers OJI_STARTUP_FETCH=off：抓取类周期作业在启动时不得真抓。
 // 线上保持默认（到期扫描 + 两个赛历作业 RunOnStart —— 部署后第一小时不能是空的）；
-// 测试库与离线演练关掉，否则每个测试库启动即抓一轮并写行，把「恰好 N 行」的断言写脏（t18）。
+// 测试库与离线演练关掉，否则每个测试库启动即抓一轮并写行，把「恰好 N 行」的断言写脏。
 func TestStartupFetchSwitch(t *testing.T) {
 	startup := map[string]bool{
 		"oji-sync-scan":         true,

@@ -1,6 +1,6 @@
 package app_test
 
-// W3b-07 — achievement golden suite (appendix G / 《成就规则目录》).
+// Achievement golden suite (appendix G / 《成就规则目录》).
 //
 // This file lives beside the OJD app package because Go's internal visibility rule
 // keeps internal/ojdata/internal/{achievement,domain,repo} out of test/golden.
@@ -21,8 +21,6 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
-	"io"
-	"log/slog"
 	"math"
 	"os"
 	"path/filepath"
@@ -34,11 +32,9 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
 
-	"jufe-algo/internal/ojdata/app"
 	"jufe-algo/internal/ojdata/internal/achievement"
 	"jufe-algo/internal/ojdata/internal/domain"
 	"jufe-algo/internal/ojdata/internal/repo"
-	"jufe-algo/internal/platform/db"
 	"jufe-algo/test/testutil"
 )
 
@@ -46,27 +42,9 @@ var goldenNow = time.Date(2026, 12, 8, 12, 0, 0, 0, time.FixedZone("Asia/Shangha
 
 // --- golden file loading ----------------------------------------------------
 
-func goldenRoot(t *testing.T) string {
-	t.Helper()
-	dir, err := os.Getwd()
-	if err != nil {
-		t.Fatalf("getwd: %v", err)
-	}
-	for {
-		if _, statErr := os.Stat(filepath.Join(dir, "go.mod")); statErr == nil {
-			return dir
-		}
-		parent := filepath.Dir(dir)
-		if parent == dir {
-			t.Fatalf("go.mod not found above %q", dir)
-		}
-		dir = parent
-	}
-}
-
 func loadGolden(t *testing.T, name string, target any) {
 	t.Helper()
-	raw, err := os.ReadFile(filepath.Join(goldenRoot(t), "test", "golden", "testdata", name))
+	raw, err := os.ReadFile(filepath.Join(testutil.ModuleRoot(t), "test", "golden", "testdata", name))
 	if err != nil {
 		t.Fatalf("read golden %s: %v", name, err)
 	}
@@ -211,23 +189,10 @@ func TestW3b07SignalsFromDatabase(t *testing.T) {
 	var golden goldenSignalsFile
 	loadGolden(t, "achievements_signals.json", &golden)
 
-	dsn := testutil.NewTestDatabase(t)
-	testutil.ApplyMigrations(t, dsn)
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
-	defer cancel()
-	pool, err := db.Open(ctx, dsn)
-	if err != nil {
-		t.Fatalf("open pool: %v", err)
-	}
-	t.Cleanup(pool.Close)
+	pool := testutil.NewTestPool(t)
+	ctx := context.Background()
 	seedSignalsFixture(t, pool)
-
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	service := app.NewSignalsService(repo.New(pool), fixedGoldenClock{}, nil, logger)
-	signals, err := service.ComputeAll(ctx)
-	if err != nil {
-		t.Fatalf("ComputeAll: %v", err)
-	}
+	signals := fixSignalsService(t, pool)
 	if len(signals) != len(golden.Users) {
 		t.Fatalf("signals users = %d, want %d", len(signals), len(golden.Users))
 	}
@@ -283,7 +248,8 @@ func TestW3b07SignalsFromDatabase(t *testing.T) {
 
 type fixedGoldenClock struct{}
 
-func (fixedGoldenClock) Now() time.Time { return goldenNow }
+func (fixedGoldenClock) Now() time.Time                  { return goldenNow }
+func (fixedGoldenClock) Since(t time.Time) time.Duration { return fixedGoldenClock{}.Now().Sub(t) }
 
 const (
 	signalsUserA = "0192f0c4-7a3b-7c4d-8e9f-00000000b001"
@@ -553,7 +519,7 @@ func TestW3b07DistributionAndMinimumSamples(t *testing.T) {
 	}
 }
 
-// TestW3b07TeamAchievementInputs asserts the team-ratio inputs now use the same
+// TestW3b07TeamAchievementInputs asserts the team-ratio inputs use the same
 // 《统计怎么算》 team_stats口径 as the repository aggregate query:
 //   - member AC = career AC (non-LeetCode solved rows + LeetCode GREATEST), not
 //     solved_problems rows;
@@ -561,8 +527,6 @@ func TestW3b07DistributionAndMinimumSamples(t *testing.T) {
 //     "WA" spelling);
 //   - member submits = lifetime submissions, not solved rows;
 //   - the team totals fed to G#45-#47 are the sums of those member values.
-//
-// It replaces the former skipped known-defect placeholder (GOLDEN-REPORT D5).
 func TestW3b07TeamAchievementInputs(t *testing.T) {
 	waEvents := func(count int, at time.Time) []domain.Event {
 		events := make([]domain.Event, 0, count)

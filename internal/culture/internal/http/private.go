@@ -6,39 +6,29 @@ import (
 	privateapi "jufe-algo/api/gen/go/private"
 	cultureapp "jufe-algo/internal/culture/app"
 	"jufe-algo/internal/culture/internal/domain"
-	"jufe-algo/internal/platform/problem"
+	"jufe-algo/internal/platform/authz"
+	"jufe-algo/internal/platform/httpkit"
 )
-
-// SessionReader is the narrow session seam (implemented by platform/session.Manager).
-type SessionReader interface {
-	UserID(ctx context.Context) string
-}
 
 // PrivateHandler implements the CUL operations of the generated private contract.
 // The composition root embeds it next to the other per-domain handlers, so this
 // type deliberately implements only culture methods.
 type PrivateHandler struct {
-	service  *cultureapp.Service
-	sessions SessionReader
+	service *cultureapp.Service
 }
 
 // NewPrivateHandler wires the CUL private handler.
-func NewPrivateHandler(service *cultureapp.Service, sessions SessionReader) *PrivateHandler {
-	return &PrivateHandler{service: service, sessions: sessions}
-}
-
-// actor resolves the session principal (401 when anonymous/deleted).
-func (h *PrivateHandler) actor(ctx context.Context) (cultureapp.Actor, error) {
-	return h.service.ResolveActor(ctx, h.sessions.UserID(ctx))
+func NewPrivateHandler(service *cultureapp.Service) *PrivateHandler {
+	return &PrivateHandler{service: service}
 }
 
 // GetCultureArticles implements GET /api/culture/articles.
 func (h *PrivateHandler) GetCultureArticles(ctx context.Context, request privateapi.GetCultureArticlesRequestObject) (privateapi.GetCultureArticlesResponseObject, error) {
-	actor, err := h.actor(ctx)
+	actor, err := authz.FromContext(ctx)
 	if err != nil {
 		return nil, err
 	}
-	limit, err := paginationLimit(request.Params.Limit)
+	limit, err := httpkit.DefaultLimits().ResolveOptionalDetail(request.Params.Limit, "limit 必须在 1..100。")
 	if err != nil {
 		return nil, err
 	}
@@ -57,7 +47,7 @@ func (h *PrivateHandler) GetCultureArticles(ctx context.Context, request private
 	if effective == "" {
 		effective = domain.StatusPublished
 	}
-	cursorParam := stringOrEmpty(request.Params.Cursor)
+	cursorParam := httpkit.StrOr(request.Params.Cursor)
 	if cursorParam != "" {
 		cursor, decodeErr := decodeArticleCursor(cursorParam, effective == domain.StatusPublished)
 		if decodeErr != nil {
@@ -124,7 +114,7 @@ func nextArticleCursor(items []domain.Article, hasMore, published bool) string {
 
 // GetCultureArticle implements GET /api/culture/articles/{id}.
 func (h *PrivateHandler) GetCultureArticle(ctx context.Context, request privateapi.GetCultureArticleRequestObject) (privateapi.GetCultureArticleResponseObject, error) {
-	actor, err := h.actor(ctx)
+	actor, err := authz.FromContext(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -137,12 +127,12 @@ func (h *PrivateHandler) GetCultureArticle(ctx context.Context, request privatea
 
 // PostCultureArticle implements POST /api/culture/articles.
 func (h *PrivateHandler) PostCultureArticle(ctx context.Context, request privateapi.PostCultureArticleRequestObject) (privateapi.PostCultureArticleResponseObject, error) {
-	actor, err := h.actor(ctx)
+	actor, err := authz.FromContext(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if request.Body == nil {
-		return nil, problem.ErrInvalid("请求体缺失。")
+	if err := httpkit.RequireBody(request.Body); err != nil {
+		return nil, err
 	}
 	body := request.Body
 	input := cultureapp.CreateArticleInput{
@@ -165,12 +155,12 @@ func (h *PrivateHandler) PostCultureArticle(ctx context.Context, request private
 
 // PatchCultureArticle implements PATCH /api/culture/articles/{id}.
 func (h *PrivateHandler) PatchCultureArticle(ctx context.Context, request privateapi.PatchCultureArticleRequestObject) (privateapi.PatchCultureArticleResponseObject, error) {
-	actor, err := h.actor(ctx)
+	actor, err := authz.FromContext(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if request.Body == nil {
-		return nil, problem.ErrInvalid("请求体缺失。")
+	if err := httpkit.RequireBody(request.Body); err != nil {
+		return nil, err
 	}
 	detail, err := h.service.UpdateArticle(ctx, actor, request.Id.String(), updateArticleInput(*request.Body))
 	if err != nil {
@@ -199,7 +189,7 @@ func updateArticleInput(body privateapi.CultureArticlePatchRequest) cultureapp.U
 // transition) but mandatory in behaviour: a missing value is passed through as ""
 // and the use case rejects it with 422, exactly like a mismatched title.
 func (h *PrivateHandler) DeleteCultureArticle(ctx context.Context, request privateapi.DeleteCultureArticleRequestObject) (privateapi.DeleteCultureArticleResponseObject, error) {
-	actor, err := h.actor(ctx)
+	actor, err := authz.FromContext(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -220,7 +210,7 @@ func confirmTitle(raw *string) string {
 
 // PutCultureArticleLike implements PUT /api/culture/articles/{id}/likes (idempotent).
 func (h *PrivateHandler) PutCultureArticleLike(ctx context.Context, request privateapi.PutCultureArticleLikeRequestObject) (privateapi.PutCultureArticleLikeResponseObject, error) {
-	actor, err := h.actor(ctx)
+	actor, err := authz.FromContext(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -235,7 +225,7 @@ func (h *PrivateHandler) PutCultureArticleLike(ctx context.Context, request priv
 
 // DeleteCultureArticleLike implements DELETE /api/culture/articles/{id}/likes (idempotent).
 func (h *PrivateHandler) DeleteCultureArticleLike(ctx context.Context, request privateapi.DeleteCultureArticleLikeRequestObject) (privateapi.DeleteCultureArticleLikeResponseObject, error) {
-	actor, err := h.actor(ctx)
+	actor, err := authz.FromContext(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -250,7 +240,7 @@ func (h *PrivateHandler) DeleteCultureArticleLike(ctx context.Context, request p
 
 // PutCultureArticleFavorite implements PUT /api/culture/articles/{id}/favorites.
 func (h *PrivateHandler) PutCultureArticleFavorite(ctx context.Context, request privateapi.PutCultureArticleFavoriteRequestObject) (privateapi.PutCultureArticleFavoriteResponseObject, error) {
-	actor, err := h.actor(ctx)
+	actor, err := authz.FromContext(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -265,7 +255,7 @@ func (h *PrivateHandler) PutCultureArticleFavorite(ctx context.Context, request 
 
 // DeleteCultureArticleFavorite implements DELETE /api/culture/articles/{id}/favorites.
 func (h *PrivateHandler) DeleteCultureArticleFavorite(ctx context.Context, request privateapi.DeleteCultureArticleFavoriteRequestObject) (privateapi.DeleteCultureArticleFavoriteResponseObject, error) {
-	actor, err := h.actor(ctx)
+	actor, err := authz.FromContext(ctx)
 	if err != nil {
 		return nil, err
 	}

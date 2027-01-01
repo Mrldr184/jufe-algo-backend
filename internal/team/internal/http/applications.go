@@ -4,17 +4,18 @@ import (
 	"context"
 
 	privateapi "jufe-algo/api/gen/go/private"
-	"jufe-algo/internal/platform/problem"
+	"jufe-algo/internal/platform/authz"
+	"jufe-algo/internal/platform/httpkit"
 	teamapp "jufe-algo/internal/team/app"
 )
 
 // GetTeamApplications implements GET /api/team-applications (MINE/REVIEW).
 func (h *PrivateHandler) GetTeamApplications(ctx context.Context, request privateapi.GetTeamApplicationsRequestObject) (privateapi.GetTeamApplicationsResponseObject, error) {
-	principal, err := h.principalOf(ctx)
+	principal, err := authz.FromContext(ctx)
 	if err != nil {
 		return nil, err
 	}
-	limit, err := requestLimit(request.Params.Limit)
+	limit, err := httpkit.DefaultLimits().ResolveOptionalDetail(request.Params.Limit, "limit 必须在 1..100 之间。")
 	if err != nil {
 		return nil, err
 	}
@@ -28,7 +29,7 @@ func (h *PrivateHandler) GetTeamApplications(ctx context.Context, request privat
 	if request.Params.Cursor != nil {
 		input.Cursor = *request.Params.Cursor
 	}
-	page, err := h.service.ListApplications(ctx, teamapp.Actor{Principal: principal}, input)
+	page, err := h.service.ListApplications(ctx, principal, input)
 	if err != nil {
 		return nil, mapError(err)
 	}
@@ -36,28 +37,29 @@ func (h *PrivateHandler) GetTeamApplications(ctx context.Context, request privat
 	if err != nil {
 		return nil, err
 	}
-	first := applicationsPageURL(request.Params, nil)
-	out := privateapi.TeamApplicationsPage{
-		Items: items, Self: applicationsPageURL(request.Params, request.Params.Cursor), First: first,
-	}
+	cursors := httpkit.PageCursors{Current: httpkit.StrOr(request.Params.Cursor)}
 	if page.HasMore && page.NextCursor != "" {
-		next := applicationsPageURL(request.Params, &page.NextCursor)
-		out.Next = &next
+		cursors.Next = page.NextCursor
+	}
+	links := httpkit.BuildLinks(applicationsBaseURL(request.Params), limit, cursors)
+	out := privateapi.TeamApplicationsPage{
+		Items: items, Self: links.Self, First: links.First,
+		Prev: links.Prev, Next: links.Next, Last: links.Last,
 	}
 	return privateapi.GetTeamApplications200JSONResponse(out), nil
 }
 
 // PostTeamApplication implements POST /api/team-applications (201 + Location).
 func (h *PrivateHandler) PostTeamApplication(ctx context.Context, request privateapi.PostTeamApplicationRequestObject) (privateapi.PostTeamApplicationResponseObject, error) {
-	actor, err := h.actor(ctx)
+	actor, err := authz.FromContext(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if request.Body == nil {
-		return nil, problem.ErrInvalid("请求体缺失。")
+	if err := httpkit.RequireBody(request.Body); err != nil {
+		return nil, err
 	}
 	view, err := h.service.JoinApplication(ctx, actor, teamapp.JoinApplicationInput{
-		TeamID: request.Body.TeamId.String(), Reason: derefString(request.Body.Reason),
+		TeamID: request.Body.TeamId.String(), Reason: httpkit.StrOr(request.Body.Reason),
 	})
 	if err != nil {
 		return nil, mapError(err)
@@ -74,19 +76,19 @@ func (h *PrivateHandler) PostTeamApplication(ctx context.Context, request privat
 
 // PatchTeamApplication implements PATCH /api/team-applications/{id}.
 func (h *PrivateHandler) PatchTeamApplication(ctx context.Context, request privateapi.PatchTeamApplicationRequestObject) (privateapi.PatchTeamApplicationResponseObject, error) {
-	actor, err := h.actor(ctx)
+	actor, err := authz.FromContext(ctx)
 	if err != nil {
 		return nil, err
 	}
-	if request.Body == nil {
-		return nil, problem.ErrInvalid("请求体缺失。")
+	if err := httpkit.RequireBody(request.Body); err != nil {
+		return nil, err
 	}
 	decision, err := mapDecision(request.Body.Decision)
 	if err != nil {
 		return nil, err
 	}
 	view, err := h.service.ReviewApplication(ctx, actor, request.Id.String(), teamapp.ReviewInput{
-		Decision: decision, Reason: derefString(request.Body.Reason),
+		Decision: decision, Reason: httpkit.StrOr(request.Body.Reason),
 	})
 	if err != nil {
 		return nil, mapError(err)
@@ -100,7 +102,7 @@ func (h *PrivateHandler) PatchTeamApplication(ctx context.Context, request priva
 
 // DeleteTeamApplication implements DELETE /api/team-applications/{id} (204).
 func (h *PrivateHandler) DeleteTeamApplication(ctx context.Context, request privateapi.DeleteTeamApplicationRequestObject) (privateapi.DeleteTeamApplicationResponseObject, error) {
-	actor, err := h.actor(ctx)
+	actor, err := authz.FromContext(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -112,7 +114,7 @@ func (h *PrivateHandler) DeleteTeamApplication(ctx context.Context, request priv
 
 // PostTeamApplicationViewed implements POST /api/team-applications/{id}/viewed.
 func (h *PrivateHandler) PostTeamApplicationViewed(ctx context.Context, request privateapi.PostTeamApplicationViewedRequestObject) (privateapi.PostTeamApplicationViewedResponseObject, error) {
-	actor, err := h.actor(ctx)
+	actor, err := authz.FromContext(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -127,13 +129,13 @@ func (h *PrivateHandler) PostTeamApplicationViewed(ctx context.Context, request 
 	return privateapi.PostTeamApplicationViewed200JSONResponse(item), nil
 }
 
-// GetTeamBadgeCounts implements GET /api/team-badge-counts (R-W4-11).
+// GetTeamBadgeCounts implements GET /api/team-badge-counts.
 func (h *PrivateHandler) GetTeamBadgeCounts(ctx context.Context, _ privateapi.GetTeamBadgeCountsRequestObject) (privateapi.GetTeamBadgeCountsResponseObject, error) {
-	principal, err := h.principalOf(ctx)
+	principal, err := authz.FromContext(ctx)
 	if err != nil {
 		return nil, err
 	}
-	badge, err := h.service.BadgeCounts(ctx, teamapp.Actor{Principal: principal})
+	badge, err := h.service.BadgeCounts(ctx, principal)
 	if err != nil {
 		return nil, mapError(err)
 	}

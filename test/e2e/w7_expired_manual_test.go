@@ -2,7 +2,7 @@
 
 package e2e_test
 
-// G-27（P2，矩阵 C73）：任务过期（due_at 已过）后 MANUAL 仍可补勾、COUNT 不再计新 AC。
+// 任务过期（due_at 已过）后 MANUAL 仍可补勾、COUNT 不再计新 AC。
 //
 // 规范来源：《任务》（MANUAL 只看人工确认，人工优先/撤销回自动）、《任务》
 // （过期只标不隐藏；COUNT 窗口固定 [start_at, due_at)）、《任务》（ACTIVE 实时判定）。

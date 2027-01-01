@@ -156,6 +156,68 @@ func TestPageLastOnlyWhenKnown(t *testing.T) {
 	}
 }
 
+// TestResolveOptionalDetailPreservesLegacyDetail pins the parameterised helper
+// used by endpoints whose 400 message predates the shared wording.
+func TestResolveOptionalDetailPreservesLegacyDetail(t *testing.T) {
+	limits := httpkit.DefaultLimits()
+	if got, err := limits.ResolveOptionalDetail[int](nil, "limit 必须在 1..100。"); err != nil || got != httpkit.DefaultLimit {
+		t.Fatalf("nil limit = %d (%v), want default %d", got, err, httpkit.DefaultLimit)
+	}
+	for _, raw := range []int{0, -1, httpkit.MaxLimit + 1} {
+		value := raw
+		_, err := limits.ResolveOptionalDetail(&value, "limit 必须在 1..100。")
+		boundary := problem.AsError(err)
+		if boundary == nil || boundary.Status != 400 || boundary.Code != problem.InvalidArgument ||
+			boundary.Detail != "limit 必须在 1..100。" {
+			t.Fatalf("limit=%d error = %+v, want 400/INVALID_ARGUMENT with legacy detail", raw, boundary)
+		}
+	}
+	for _, raw := range []int{1, httpkit.MaxLimit} {
+		value := raw
+		if got, err := limits.ResolveOptionalDetail(&value, "limit 必须在 1..100。"); err != nil || got != raw {
+			t.Fatalf("limit=%d = %d (%v), want %d", raw, got, err, raw)
+		}
+	}
+}
+
+// TestBuildLinksExactFormat locks the byte format shared by iam and team pages:
+// sorted query keys, limit always present, cursor absent when empty, filters kept.
+func TestBuildLinksExactFormat(t *testing.T) {
+	base, err := url.Parse("/api/team-applications?scope=REVIEW&status=APPROVED")
+	if err != nil {
+		t.Fatalf("parse: %v", err)
+	}
+	links := httpkit.BuildLinks(base, 20, httpkit.PageCursors{
+		Current: "cur-1", Next: "next-2",
+	})
+	if links.First != "/api/team-applications?limit=20&scope=REVIEW&status=APPROVED" {
+		t.Fatalf("first = %q", links.First)
+	}
+	if links.Self != "/api/team-applications?cursor=cur-1&limit=20&scope=REVIEW&status=APPROVED" {
+		t.Fatalf("self = %q", links.Self)
+	}
+	if links.Next == nil || *links.Next != "/api/team-applications?cursor=next-2&limit=20&scope=REVIEW&status=APPROVED" {
+		t.Fatalf("next = %v", links.Next)
+	}
+	if links.Prev != nil || links.Last != "" {
+		t.Fatalf("prev/last = %v/%q, want nil/empty", links.Prev, links.Last)
+	}
+
+	first := httpkit.BuildLinks(base, 20, httpkit.PageCursors{})
+	if first.Self != first.First {
+		t.Fatalf("self = %q, first = %q; absent cursor means first page", first.Self, first.First)
+	}
+	if strings.Contains(first.Self, "cursor=") {
+		t.Fatalf("empty cursor must not appear: %q", first.Self)
+	}
+
+	withOldCursor, _ := url.Parse("/api/teams?cursor=old&keyword=web&limit=99&status=ACTIVE")
+	link := httpkit.LinkFor(withOldCursor, 20, "")
+	if link != "/api/teams?keyword=web&limit=20&status=ACTIVE" {
+		t.Fatalf("LinkFor dropped cursor/limit = %q", link)
+	}
+}
+
 // encodeRaw builds an unsigned cursor payload for negative tests.
 func encodeRaw(t *testing.T, raw string) string {
 	t.Helper()

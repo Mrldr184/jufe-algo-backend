@@ -1,6 +1,6 @@
 package app_test
 
-// L3 acceptance for the contest / participation write path (《数据从哪里来》, 06 W3a-04).
+// L3 acceptance for the contest / participation write path (《数据从哪里来》).
 //
 // These tests run only when JUFE_TEST_POSTGRES_DSN is set (PR tier skips them).
 // They cover the real SQL, the real transaction facade and the DB constraints:
@@ -13,8 +13,6 @@ package app_test
 
 import (
 	"context"
-	"io"
-	"log/slog"
 	"testing"
 	"time"
 
@@ -23,14 +21,14 @@ import (
 
 	"jufe-algo/internal/ojdata/app"
 	"jufe-algo/internal/ojdata/internal/repo"
-	"jufe-algo/internal/platform/db"
 	"jufe-algo/internal/platform/problem"
 	"jufe-algo/test/testutil"
 )
 
 type mutableContestClock struct{ now time.Time }
 
-func (c *mutableContestClock) Now() time.Time { return c.now }
+func (c *mutableContestClock) Now() time.Time                  { return c.now }
+func (c *mutableContestClock) Since(t time.Time) time.Duration { return c.Now().Sub(t) }
 
 type contestWriteStack struct {
 	service *app.ContestWriteService
@@ -41,16 +39,7 @@ type contestWriteStack struct {
 func newContestWriteStack(t *testing.T) *contestWriteStack {
 	t.Helper()
 	testutil.RequirePostgres(t, "OJD contest/participation upsert")
-	dsn := testutil.NewTestDatabase(t)
-	testutil.ApplyMigrations(t, dsn)
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
-	defer cancel()
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	database, err := db.New(ctx, db.Config{URL: dsn}, logger)
-	if err != nil {
-		t.Fatalf("open database: %v", err)
-	}
-	t.Cleanup(database.Close)
+	database, _ := testutil.NewTestDB(t)
 	clock := &mutableContestClock{now: time.Date(2026, 1, 5, 12, 0, 0, 0, time.UTC)}
 	service := app.NewContestWriteService(repo.New(database.Pool()), database, clock)
 	return &contestWriteStack{service: service, pool: database.Pool(), clock: clock}

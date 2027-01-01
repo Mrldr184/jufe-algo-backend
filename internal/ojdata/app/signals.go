@@ -12,6 +12,8 @@ import (
 
 	"jufe-algo/internal/ojdata/internal/achievement"
 	"jufe-algo/internal/ojdata/internal/domain"
+
+	"jufe-algo/internal/platform/clock"
 )
 
 // SignalEvent is one submission row joined with its user.
@@ -49,13 +51,13 @@ type SignalRun struct {
 // SignalsService computes and publishes Signals.
 type SignalsService struct {
 	repo  SignalRepo
-	clock Clock
+	clock clock.Clock
 	sink  SignalSink
 	log   *slog.Logger
 }
 
 // NewSignalsService builds the Signals job (sink may be nil for dry runs).
-func NewSignalsService(repo SignalRepo, clock Clock, sink SignalSink, log *slog.Logger) *SignalsService {
+func NewSignalsService(repo SignalRepo, clock clock.Clock, sink SignalSink, log *slog.Logger) *SignalsService {
 	if log == nil {
 		log = slog.Default()
 	}

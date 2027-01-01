@@ -1,7 +1,7 @@
 package app_test
 
-// W3 signals defect regression tests at the service boundary (GOLDEN-REPORT D1/D2/
-// D3/D5). The fake repo hands the Signals job exactly what the SQL read model hands
+// Signals defect regression tests at the service boundary. The fake repo hands the
+// Signals job exactly what the SQL read model hands
 // it in production: stored verdict enums (WRONG_ANSWER/COMPILE_ERROR), lifetime
 // platform aggregates and the per-member team aggregate. The job must normalize the
 // verdict, fill every lifetime field, and use career AC for the team numerator.
@@ -18,40 +18,13 @@ import (
 	"jufe-algo/internal/ojdata/internal/domain"
 )
 
-type fixSignalRepo struct {
-	users  []string
-	events []app.SignalEvent
-	totals []app.SignalTotals
-	teams  map[string]domain.TeamAgg
-}
-
-func (f *fixSignalRepo) ListEligibleSignalUsers(context.Context) ([]string, error) {
-	return f.users, nil
-}
-func (f *fixSignalRepo) ListSignalEvents(context.Context) ([]app.SignalEvent, error) {
-	return f.events, nil
-}
-func (f *fixSignalRepo) ListSignalPlatformTotals(context.Context) ([]app.SignalTotals, error) {
-	return f.totals, nil
-}
-func (f *fixSignalRepo) ListSignalPasswordCounts(context.Context) (map[string]int, error) {
-	return map[string]int{}, nil
-}
-func (f *fixSignalRepo) ListSignalTeamAggregates(context.Context) (map[string]domain.TeamAgg, error) {
-	return f.teams, nil
-}
-
-type fixClock struct{ now time.Time }
-
-func (c fixClock) Now() time.Time { return c.now }
-
 func fixSignalAt(day, hour, minute int) time.Time {
 	return time.Date(2026, 11, day, hour, minute, 0, 0, domain.Shanghai).UTC()
 }
 
 func fixSignalsFor(t *testing.T, repo app.SignalRepo) achievement.Signals {
 	t.Helper()
-	clock := fixClock{now: time.Date(2026, 12, 8, 12, 0, 0, 0, domain.Shanghai)}
+	clock := fixedSignalClock{now: time.Date(2026, 12, 8, 12, 0, 0, 0, domain.Shanghai)}
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
 	service := app.NewSignalsService(repo, clock, nil, logger)
 	signals, err := service.ComputeAll(context.Background())
@@ -89,9 +62,10 @@ func TestFixSignalsServiceInputs(t *testing.T) {
 		ProblemKey: "cf-3-C", Verdict: "WRONG_ANSWER", At: fixSignalAt(3, 4, 30),
 	}})
 
-	repo := &fixSignalRepo{
-		users:  []string{"u1"},
-		events: events,
+	repo := &fakeSignalRepo{
+		users:     []string{"u1"},
+		events:    events,
+		passwords: map[string]int{},
 		totals: []app.SignalTotals{
 			{UserID: "u1", Platform: domain.PlatformTotal{
 				Platform: "CODEFORCES", Solved: 3, TotalSubmit: 10, ACSubmit: 1}},

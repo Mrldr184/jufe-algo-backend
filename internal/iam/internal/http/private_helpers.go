@@ -22,14 +22,18 @@ import (
 	"jufe-algo/internal/platform/problem"
 )
 
-// MustChangePassword reports whether the current session's account still uses a
-// machine-issued password. cmd/server uses it for the forced-change gateway.
+// MustChangePassword reports whether the caller's account still uses a
+// machine-issued password; ForcePasswordChange turns it into the private gateway.
+//
+// The caller comes from the request context (the gateway runs after the platform
+// router resolved the principal). An unresolved caller is left to the login gate,
+// which owns the 401.
 func (h *PrivateHandler) MustChangePassword(ctx context.Context) (bool, error) {
-	userID := h.sessions.UserID(ctx)
-	if userID == "" {
+	principal, err := authz.FromContext(ctx)
+	if err != nil {
 		return false, nil
 	}
-	user, err := h.users.FindByID(ctx, userID)
+	user, err := h.users.FindByID(ctx, principal.UserID)
 	if err != nil {
 		if errors.Is(err, domain.ErrInvalidCredentials) {
 			return false, nil
@@ -37,25 +41,6 @@ func (h *PrivateHandler) MustChangePassword(ctx context.Context) (bool, error) {
 		return false, fmt.Errorf("load session user: %w", err)
 	}
 	return user.MustChangePassword(), nil
-}
-
-// actor resolves the session principal (401 when anonymous or deleted).
-func (h *PrivateHandler) actor(ctx context.Context) (authz.Principal, error) {
-	principal, _, err := h.actorAndUser(ctx)
-	return principal, err
-}
-
-// actorAndUser resolves both the principal and its user row in one load.
-func (h *PrivateHandler) actorAndUser(ctx context.Context) (authz.Principal, app.User, error) {
-	userID := h.sessions.UserID(ctx)
-	if userID == "" {
-		return authz.Principal{}, app.User{}, problem.ErrUnauthenticated("请先登录。")
-	}
-	user, err := h.findUser(ctx, userID)
-	if err != nil {
-		return authz.Principal{}, app.User{}, err
-	}
-	return authz.Principal{UserID: user.ID, Role: authz.Role(user.Role)}, user, nil
 }
 
 // findUser maps a missing row to 404 (private surface never leaks 401 for ids).
@@ -76,7 +61,7 @@ func (h *PrivateHandler) findUser(ctx context.Context, userID string) (app.User,
 // visibleUser applies the 《权限与可见性》 field visibility rules to list rows.
 func visibleUser(actor authz.Principal, user app.User) privateapi.User {
 	result := privateapi.User{
-		Id:        openapi_types.UUID(mustUUID(user.ID)),
+		Id:        httpkit.MustUUID(user.ID),
 		Username:  user.Username,
 		Name:      user.Name,
 		Role:      privateapi.UserRole(user.Role),
@@ -243,7 +228,7 @@ func (h *PrivateHandler) encodeListCursor(cursor *app.ListCursor) string {
 func (h *PrivateHandler) usersPage(params privateapi.GetUsersParams, limit int,
 	filter app.ListFilter, items []privateapi.User, next *app.ListCursor) privateapi.UsersPage {
 	base := usersBaseURL(filter)
-	cursors := httpkit.PageCursors{Current: stringOrEmpty(params.Cursor), Next: h.encodeListCursor(next)}
+	cursors := httpkit.PageCursors{Current: httpkit.StrOr(params.Cursor), Next: h.encodeListCursor(next)}
 	links := httpkit.BuildLinks(base, limit, cursors)
 	return privateapi.UsersPage{Items: items, Self: links.Self, First: links.First,
 		Prev: links.Prev, Next: links.Next, Last: links.Last}
@@ -265,21 +250,4 @@ func usersBaseURL(filter app.ListFilter) *url.URL {
 		query.Set("keyword", filter.Keyword)
 	}
 	return &url.URL{Path: "/api/users", RawQuery: query.Encode()}
-}
-
-// mustUUID parses a stored id; invalid ids cannot come from the DB (uuid column).
-func mustUUID(value string) uuid.UUID {
-	parsed, err := uuid.Parse(value)
-	if err != nil {
-		return uuid.Nil
-	}
-	return parsed
-}
-
-// stringOrEmpty dereferences an optional generated string.
-func stringOrEmpty(value *string) string {
-	if value == nil {
-		return ""
-	}
-	return *value
 }

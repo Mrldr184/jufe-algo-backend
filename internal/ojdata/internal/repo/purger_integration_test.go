@@ -10,10 +10,7 @@ package repo_test
 
 import (
 	"context"
-	"io"
-	"log/slog"
 	"testing"
-	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -26,16 +23,7 @@ import (
 func newPurgeStack(t *testing.T) (*db.DB, *repo.Repo, *pgxpool.Pool) {
 	t.Helper()
 	_ = testutil.RequirePostgres(t, "OJD platform purge")
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
-	t.Cleanup(cancel)
-	dsn := testutil.NewTestDatabase(t)
-	testutil.ApplyMigrations(t, dsn) // 全链：00005 已删派生表并建 platform_snapshots
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	database, err := db.New(ctx, db.Config{URL: dsn}, logger)
-	if err != nil {
-		t.Fatalf("open db: %v", err)
-	}
-	t.Cleanup(database.Close)
+	database, _ := testutil.NewTestDB(t)
 	return database, repo.New(database.Pool()), database.Pool()
 }
 

@@ -13,8 +13,6 @@ package repo_test
 
 import (
 	"context"
-	"io"
-	"log/slog"
 	"testing"
 	"time"
 
@@ -24,22 +22,18 @@ import (
 	"jufe-algo/internal/ojdata/app"
 	"jufe-algo/internal/ojdata/internal/domain"
 	"jufe-algo/internal/ojdata/internal/repo"
-	"jufe-algo/internal/platform/db"
 	"jufe-algo/test/testutil"
 )
 
 type itClock struct{ now time.Time }
 
-func (c itClock) Now() time.Time { return c.now }
+func (c itClock) Now() time.Time                  { return c.now }
+func (c itClock) Since(t time.Time) time.Duration { return c.Now().Sub(t) }
 
 type itIDs struct{}
 
-func (itIDs) NewID() (string, error) {
-	id, err := uuid.NewV7()
-	if err != nil {
-		return "", err
-	}
-	return id.String(), nil
+func (itIDs) New() (uuid.UUID, error) {
+	return uuid.NewV7()
 }
 
 // newStack boots a throwaway database, applies the full migration chain (00005
@@ -48,17 +42,7 @@ func (itIDs) NewID() (string, error) {
 func newStack(t *testing.T, now time.Time) (*app.IngestService, *repo.Repo, *pgxpool.Pool) {
 	t.Helper()
 	_ = testutil.RequirePostgres(t, "OJD ingest idempotency / zero-fake-row")
-	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Minute)
-	defer cancel()
-
-	dsn := testutil.NewTestDatabase(t)
-	testutil.ApplyMigrations(t, dsn)
-	logger := slog.New(slog.NewTextHandler(io.Discard, nil))
-	database, err := db.New(ctx, db.Config{URL: dsn}, logger)
-	if err != nil {
-		t.Fatalf("open db: %v", err)
-	}
-	t.Cleanup(database.Close)
+	database, _ := testutil.NewTestDB(t)
 	store := repo.New(database.Pool())
 	ingest := app.NewIngestService(store, database, itClock{now: now}, itIDs{})
 	return ingest, store, database.Pool()

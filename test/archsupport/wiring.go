@@ -1,6 +1,6 @@
 package archsupport
 
-// Handler wiring check (W3 · 装配完整性).
+// Handler wiring check (装配完整性).
 //
 // WHY: the composition root (cmd/server) embeds one handler per domain. When a domain
 // implements an operation but the root forgets to embed it, the generated mux still
@@ -14,7 +14,7 @@ package archsupport
 // the methods available on the domain handler types, and the stub files that implement
 // the interface with 503 handlers.
 //
-// METHOD PROMOTION (W3 fix): cmd/server cannot import internal/<domain>/internal/http,
+// METHOD PROMOTION: cmd/server cannot import internal/<domain>/internal/http,
 // so each domain exposes a wrapper type in its module.go, e.g.
 //
 //	type PrivateOJIBindingHandler struct{ *ojihttp.BindingHandler }
@@ -25,7 +25,7 @@ package archsupport
 // declared on the wrapper itself — otherwise every wrapper would need N forwarding
 // boilerplate methods just to satisfy this gate.
 //
-// Baseline when the check was introduced (2026-12-08, commit 15eeb32):
+// Baseline:
 //	private: 40 interface methods, 27 wired, 13 stubs
 //	public:  11 interface methods,  6 wired,  5 stubs
 

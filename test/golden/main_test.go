@@ -1,6 +1,6 @@
 package golden_test
 
-// W3b-07 — golden suite entry point.
+// Golden suite entry point.
 //
 // TestMain provisions exactly one throwaway database, applies the whole migration
 // chain, seeds the frozen fixture (facts + bindings only, ADR-029) and assembles
@@ -91,11 +91,8 @@ func setupSharedStack() (_ *goldenStack, err error) {
 		Database: database, Clock: clk, Logger: logger,
 		IAMReader: iamModule.Reader, UserReader: iamModule.Reader,
 		Registrar: iamModule.Registration,
-		// ORG's management writes resolve the real session principal; the golden
-		// stack pins it to Alice exactly like OJI's session seam below.
-		Sessions: goldenSessions{},
 	})
-	// TEAM's cross-domain reader is the production path for team statistics (W4): the
+	// TEAM's cross-domain reader is the production path for team statistics: the
 	// module is built through its public constructor exactly like cmd/server does.
 	teamModule := team.New(team.Deps{
 		Database: database, Clock: clk, IDs: ids.New(clk), Logger: logger,
@@ -105,20 +102,19 @@ func setupSharedStack() (_ *goldenStack, err error) {
 	// read port is late-bound exactly like cmd/server's deferredBoundPlatforms.
 	boundPlatforms := &goldenBoundPlatforms{}
 	ojdModule := ojdata.New(ojdata.Deps{
-		Pool: stack.pool, Clock: clk, IDs: ids.New(clk), TxRunner: database,
-		Principal: principalResolver, Logger: logger,
+		Pool: stack.pool, Clock: clk, IDs: ids.New(clk), Tx: database,
+		Logger:         logger,
 		ClassMembers:   orgClassSource{reader: orgModule.Reader},
 		Teams:          teamSource{reader: teamModule.Reader},
 		UserReader:     iamModule.Reader,
 		OrgReader:      orgModule.Reader,
 		BoundPlatforms: boundPlatforms,
 	})
-	// OJI owns GET /api/contests/{id}/matrix (W3c-11). The golden suite pins the
-	// session to Alice and uses empty external sources, so the matrix is site-only
-	// and deterministic (official_rank_available=false, no network).
+	// OJI owns GET /api/contests/{id}/matrix. The golden suite pins the
+	// caller to Alice (see newGoldenHTTP) and uses empty external sources, so the
+	// matrix is site-only and deterministic (official_rank_available=false, no network).
 	ojiModule := oji.New(oji.Deps{
-		DB: database, Sessions: goldenSessions{}, Roles: goldenRoles{reader: iamModule.Reader},
-		Logger: logger, Clock: clk, Purger: ojdModule.Purger,
+		DB: database, Logger: logger, Clock: clk, Purger: ojdModule.Purger,
 		ContestAggregates: ojdModule.ContestAggregates,
 		MatrixSources:     map[string]ojiapp.MatrixSource{},
 		RankSources:       map[string]ojiapp.RankSource{},

@@ -1,8 +1,7 @@
 package app_test
 
-// 同步作业权限矩阵（《权限与可见性》）：oj_account.bind/sync 是本人范围；manage_other 仅 ADMIN；
-// TEACHER 无 OJ 账号（一律 403）。这组表驱动用例锁定 Create/Get/List 三条路径，
-// 防止再退化为「isStaff 放行助教/教师」。
+// 同步作业权限矩阵（《权限与可见性》）：本人范围；manage_other 仅 ADMIN；
+// TEACHER 无 OJ 账号（一律 403）。锁 Create/Get/List 三条路径。
 
 import (
 	"context"
@@ -33,7 +32,6 @@ var (
 	authzAdmin     = authz.Principal{UserID: authzAdminID, Role: authz.RoleAdmin}
 )
 
-// authzStore wraps the shared fake to capture the List filter.
 type authzStore struct {
 	*fakeStore
 	lastFilter app.SyncJobFilter
@@ -55,9 +53,8 @@ func assertDenied(t *testing.T, err error, wantStatus int, wantCode problem.Code
 	if err == nil {
 		t.Fatalf("expected %d/%s, got nil error", wantStatus, wantCode)
 	}
-	payload := problem.FromError(err)
-	if payload.Status != wantStatus || payload.Code != wantCode {
-		t.Fatalf("error = %d/%s（%v），want %d/%s", payload.Status, payload.Code, err, wantStatus, wantCode)
+	if payload := problem.FromError(err); payload.Status != wantStatus || payload.Code != wantCode {
+		t.Fatalf("error = %d/%s (%v), want %d/%s", payload.Status, payload.Code, err, wantStatus, wantCode)
 	}
 }
 
@@ -66,7 +63,7 @@ func TestSyncJobCreateAuthorizationMatrix(t *testing.T) {
 		name       string
 		actor      authz.Principal
 		target     string
-		wantStatus int // 0 = allowed
+		wantStatus int
 	}{
 		{name: "student self", actor: authzStudent, target: authzStudentID},
 		{name: "student other", actor: authzStudent, target: authzOtherID, wantStatus: 403},
@@ -79,18 +76,14 @@ func TestSyncJobCreateAuthorizationMatrix(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			svc := authzService(newFakeStore())
-			result, err := svc.Create(context.Background(), tc.actor,
+			result, err := authzService(newFakeStore()).Create(context.Background(), tc.actor,
 				app.CreateSyncJobInput{UserID: tc.target, Kind: "MANUAL"})
 			if tc.wantStatus != 0 {
 				assertDenied(t, err, tc.wantStatus, problem.PermissionDenied)
 				return
 			}
-			if err != nil {
-				t.Fatalf("Create: %v", err)
-			}
-			if !result.Created {
-				t.Fatalf("Create must report created=true, got %+v", result)
+			if err != nil || !result.Created {
+				t.Fatalf("Create = %+v err=%v, want created", result, err)
 			}
 		})
 	}
@@ -101,7 +94,7 @@ func TestSyncJobGetAuthorizationMatrix(t *testing.T) {
 		name       string
 		actor      authz.Principal
 		owner      string
-		wantStatus int // 0 = allowed
+		wantStatus int
 		wantCode   problem.Code
 	}{
 		{name: "student own", actor: authzStudent, owner: authzStudentID},
@@ -116,17 +109,13 @@ func TestSyncJobGetAuthorizationMatrix(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			store := newFakeStore()
 			store.jobs[authzJobID] = app.SyncJob{ID: authzJobID, UserID: tc.owner, Status: domain.JobQueued}
-			svc := authzService(store)
-			job, err := svc.Get(context.Background(), tc.actor, authzJobID)
+			job, err := authzService(store).Get(context.Background(), tc.actor, authzJobID)
 			if tc.wantStatus != 0 {
 				assertDenied(t, err, tc.wantStatus, tc.wantCode)
 				return
 			}
-			if err != nil {
-				t.Fatalf("Get: %v", err)
-			}
-			if job.ID != authzJobID {
-				t.Fatalf("job id = %s, want %s", job.ID, authzJobID)
+			if err != nil || job.ID != authzJobID {
+				t.Fatalf("Get = %+v err=%v, want job %s", job, err, authzJobID)
 			}
 		})
 	}
@@ -139,7 +128,7 @@ func TestSyncJobListAuthorizationMatrix(t *testing.T) {
 		actor      authz.Principal
 		filterUser *string
 		wantStatus int
-		wantFilter *string // nil means "all jobs" (admin without filter)
+		wantFilter *string
 		wantSelf   bool
 	}{
 		{name: "student defaults to self", actor: authzStudent, wantSelf: true},
@@ -153,10 +142,9 @@ func TestSyncJobListAuthorizationMatrix(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			base := newFakeStore()
-			store := &authzStore{fakeStore: base}
-			svc := authzService(store)
-			_, err := svc.List(context.Background(), tc.actor, app.SyncJobFilter{Limit: 20, UserID: tc.filterUser})
+			store := &authzStore{fakeStore: newFakeStore()}
+			_, err := authzService(store).List(context.Background(), tc.actor,
+				app.SyncJobFilter{Limit: 20, UserID: tc.filterUser})
 			if tc.wantStatus != 0 {
 				assertDenied(t, err, tc.wantStatus, problem.PermissionDenied)
 				return
@@ -164,18 +152,19 @@ func TestSyncJobListAuthorizationMatrix(t *testing.T) {
 			if err != nil {
 				t.Fatalf("List: %v", err)
 			}
+			got := store.lastFilter.UserID
 			switch {
 			case tc.wantSelf:
-				if store.lastFilter.UserID == nil || *store.lastFilter.UserID != tc.actor.UserID {
-					t.Fatalf("List filter user = %v，want self %s", store.lastFilter.UserID, tc.actor.UserID)
+				if got == nil || *got != tc.actor.UserID {
+					t.Fatalf("List filter user = %v, want self %s", got, tc.actor.UserID)
 				}
 			case tc.wantFilter != nil:
-				if store.lastFilter.UserID == nil || *store.lastFilter.UserID != *tc.wantFilter {
-					t.Fatalf("List filter user = %v，want %s", store.lastFilter.UserID, *tc.wantFilter)
+				if got == nil || *got != *tc.wantFilter {
+					t.Fatalf("List filter user = %v, want %s", got, *tc.wantFilter)
 				}
 			default:
-				if store.lastFilter.UserID != nil {
-					t.Fatalf("List filter user = %v，want nil（管理员不带过滤时看全部）", store.lastFilter.UserID)
+				if got != nil {
+					t.Fatalf("List filter user = %v, want nil", got)
 				}
 			}
 		})

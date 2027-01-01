@@ -3,7 +3,7 @@ package main
 // Late-bound account-deletion hooks (《用户与登录》).
 //
 // IAM owns the users row and orchestrates deletion, but each business domain owns
-// its rows and exposes a DB-only Purger. The W5 modules cannot be passed to IAM's
+// its rows and exposes a DB-only Purger. The modules cannot be passed to IAM's
 // constructor because they need IAM's reader to exist first, so IAM receives the
 // adapters below and they resolve the module pointers at call time.
 //
@@ -21,20 +21,20 @@ import (
 	iamapp "jufe-algo/internal/iam/app"
 )
 
-// lateModules holds the W5 modules IAM's deletion path needs.
+// lateModules holds the modules IAM's deletion path needs.
 type lateModules struct {
 	culture *culture.Module
 	content *content.Module
 	export  *export.Module
 }
 
-// bind attaches the constructed W5 modules; newDomains calls it before serving.
+// bind attaches the constructed modules; newDomains calls it before serving.
 func (m *lateModules) bind(cultureModule *culture.Module, contentModule *content.Module,
 	exportModule *export.Module) {
 	m.culture, m.content, m.export = cultureModule, contentModule, exportModule
 }
 
-// purgers returns the W5 slice of IAM's per-domain deletion set.
+// purgers returns the slice of IAM's per-domain deletion set.
 func (m *lateModules) purgers() iamapp.Purgers {
 	return iamapp.Purgers{
 		Culture: purgerFunc(m.deleteCulture),

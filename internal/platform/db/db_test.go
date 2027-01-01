@@ -82,8 +82,8 @@ func TestNilPoolPing(t *testing.T) {
 	d.Close() // must not panic
 }
 
-// TestIntegrationDB is the W1-B04 integration smoke: it only runs when
-// JUFE_TEST_POSTGRES_DSN is set (nightly / W0-04 smoke), so PR CI stays DB-free.
+// TestIntegrationDB is the integration smoke: it only runs when
+// JUFE_TEST_POSTGRES_DSN is set (nightly / smoke), so PR CI stays DB-free.
 func TestIntegrationDB(t *testing.T) {
 	dsn := os.Getenv("JUFE_TEST_POSTGRES_DSN")
 	if dsn == "" {

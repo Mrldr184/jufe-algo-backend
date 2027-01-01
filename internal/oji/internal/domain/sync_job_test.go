@@ -1,6 +1,6 @@
 package domain_test
 
-// 同步作业状态机纯规则测试（W3-A2）。不碰数据库、不碰 River。
+// 同步作业状态机纯规则测试。不碰数据库、不碰 River。
 
 import (
 	"strings"

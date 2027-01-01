@@ -1,6 +1,6 @@
 package app
 
-// Account deletion orchestration (06 W2-07, 《用户与登录》).
+// Account deletion orchestration (《用户与登录》).
 //
 // IAM owns the users row; each business domain owns its data and exposes a
 // DB-only, idempotent Purger. cmd/server constructs every Purger first and
@@ -18,6 +18,7 @@ import (
 
 	"jufe-algo/internal/platform/audit"
 	"jufe-algo/internal/platform/authz"
+	"jufe-algo/internal/platform/clock"
 	"jufe-algo/internal/platform/tx"
 
 	"jufe-algo/internal/iam/internal/domain"
@@ -66,17 +67,17 @@ type DeleteService struct {
 	users       UserLookup
 	existence   UserExistence
 	writer      UserWriter
-	tx          TxRunner
+	tx          tx.Runner
 	purgers     Purgers
 	exportFiles FilePurger
-	clock       Clock
+	clock       clock.Clock
 	audit       audit.Writer
 	logger      *slog.Logger
 }
 
 // NewDeleteService builds the deletion orchestrator.
-func NewDeleteService(users UserLookup, existence UserExistence, writer UserWriter, tx TxRunner,
-	purgers Purgers, exportFiles FilePurger, clk Clock, auditWriter audit.Writer,
+func NewDeleteService(users UserLookup, existence UserExistence, writer UserWriter, tx tx.Runner,
+	purgers Purgers, exportFiles FilePurger, clk clock.Clock, auditWriter audit.Writer,
 	logger *slog.Logger) *DeleteService {
 	if logger == nil {
 		logger = slog.Default()
@@ -158,7 +159,7 @@ func (s *DeleteService) registerFileCleanup(ctx context.Context, userID string) 
 	if s.exportFiles == nil {
 		return
 	}
-	err := s.tx.AfterCommit(ctx, tx.Hook(func(hookCtx context.Context) error {
+	err := tx.AfterCommit(ctx, tx.Hook(func(hookCtx context.Context) error {
 		if err := s.exportFiles.DeleteUserFiles(hookCtx, userID); err != nil {
 			s.logger.Warn("delete user: file cleanup failed", "user_id", userID, "error", err)
 		}

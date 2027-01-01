@@ -1,6 +1,6 @@
 package domain
 
-// 插件授权与同步会话的纯规则（W3d；《数据从哪里来》）。
+// 插件授权与同步会话的纯规则（《数据从哪里来》）。
 //
 // 不 import pgx/river/http：只做哈希、PKCE、限额、版本判定等可单测的纯函数。
 
@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 	"unicode"
+	"unicode/utf16"
 
 	"jufe-algo/internal/ojcatalog"
 	"jufe-algo/internal/platform/problem"
@@ -32,8 +33,8 @@ const (
 	// PluginSessionTTL is the sync-session TTL (30 minutes).
 	PluginSessionTTL = 30 * time.Minute
 	// PluginPageDelaySeconds is the recommended inter-page delay returned by start.
-	// Legacy v1 throttled at 500ms; the contract field is whole seconds, so round up to
-	// keep the throttle rather than dropping it to 0 (旧脚本据此节流).
+	// The contract field is whole seconds; existing plugin scripts throttle on it, so
+	// round up to 1 rather than dropping the delay to 0.
 	PluginPageDelaySeconds = 1
 )
 
@@ -99,17 +100,14 @@ func (a PluginAuthorization) Syncable(now time.Time) bool {
 }
 
 // PublicAccount returns the OJ handle an authorization may expose on the public
-// user profile: only an effective ACTIVE grant with a recorded account qualifies.
-// Revoked, expired, pending or blank grants expose nothing.
+// user profile: only an effective ACTIVE grant with a recorded account that passes
+// the shared public handle rule qualifies. Revoked, expired, pending, blank or
+// malformed grants expose nothing so API output matches what the page can link.
 func (a PluginAuthorization) PublicAccount(now time.Time) (string, bool) {
 	if !a.Syncable(now) {
 		return "", false
 	}
-	account := strings.TrimSpace(a.Account)
-	if account == "" {
-		return "", false
-	}
-	return account, true
+	return ojcatalog.PublicHandle(a.Platform, a.Account)
 }
 
 // PluginAccountMaxLength bounds a plugin-reported OJ handle (same limit as the
@@ -118,32 +116,28 @@ const PluginAccountMaxLength = 64
 
 // NormalizePluginAccount trims and validates the OJ account reported with a sync
 // session start. Empty input means "not provided" (old plugins omit the field) and
-// returns "" without error. Luogu handles are the 1..20 digit UID; QOJ and AtCoder
-// user names are 1..64 characters with no whitespace or control characters.
+// returns "" without error. Non-empty input must pass the same public handle rule
+// (ojcatalog.PublicHandle) used by the read projections and the profile links.
 func NormalizePluginAccount(platform, raw string) (string, error) {
 	account := strings.TrimSpace(raw)
 	if account == "" {
 		return "", nil
 	}
-	if len(account) > PluginAccountMaxLength {
+	if normalized, ok := ojcatalog.PublicHandle(platform, raw); ok {
+		return normalized, nil
+	}
+	if len(utf16.Encode([]rune(account))) > PluginAccountMaxLength {
 		return "", problem.ErrInvalid("account 长度不能超过 64。")
 	}
 	for _, r := range account {
-		if unicode.IsSpace(r) || unicode.IsControl(r) {
+		if r == '\uFEFF' || unicode.IsSpace(r) || unicode.IsControl(r) {
 			return "", problem.ErrInvalid("account 不能包含空白或控制字符。")
 		}
 	}
 	if strings.ToUpper(strings.TrimSpace(platform)) == ojcatalog.LuoGu {
-		if len(account) > 20 {
-			return "", problem.ErrInvalid("洛谷 account 必须是 1..20 位数字 UID。")
-		}
-		for index := 0; index < len(account); index++ {
-			if account[index] < '0' || account[index] > '9' {
-				return "", problem.ErrInvalid("洛谷 account 必须是 1..20 位数字 UID。")
-			}
-		}
+		return "", problem.ErrInvalid("洛谷 account 必须是 1..20 位数字 UID。")
 	}
-	return account, nil
+	return "", problem.ErrInvalid("account 格式不合法。")
 }
 
 // ValidatePluginPlatform rejects platforms the plugin cannot sync.

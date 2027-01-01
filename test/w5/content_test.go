@@ -1,6 +1,6 @@
 package w5_test
 
-// 内容域（CNT）独立测试：从 《文化与公告》、《数据长什么样》 与 private.yaml 的
+// 内容域（CNT）：从 《文化与公告》、《数据长什么样》 与 private.yaml 的
 // bulletins/conversations/broadcasts 段推导。覆盖公告必填与物理删除、私信
 // pair 唯一与并发 get-or-create、非参与者 404、已读幂等、群发异步 fan-out。
 
@@ -11,6 +11,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+
+	"github.com/google/uuid"
 )
 
 // TestContentBulletinValidation covers 《文化与公告》 and private.yaml bulletins:
@@ -252,11 +254,11 @@ func TestContentBroadcastFanOut(t *testing.T) {
 	author := s.seedUser(t, "TEACHER", "群发教师", "cnt_bc_author", nil).String()
 	activeA := s.seedUser(t, "STUDENT", "活跃甲", "cnt_bc_active_a", nil).String()
 	activeB := s.seedUser(t, "STUDENT", "活跃乙", "cnt_bc_active_b", nil).String()
-	inactive := uuidForTest(t)
+	inactive := uuid.New()
 	if err := s.insertUser(t, inactive, "STUDENT", "停用丙", "cnt_bc_inactive", nil, "DISABLED"); err != nil {
 		t.Fatalf("seed inactive user: %v", err)
 	}
-	deleted := uuidForTest(t)
+	deleted := uuid.New()
 	if err := s.insertUser(t, deleted, "STUDENT", "注销丁", "cnt_bc_deleted", nil, "ACTIVE"); err != nil {
 		t.Fatalf("seed deleted user: %v", err)
 	}

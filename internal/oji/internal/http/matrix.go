@@ -2,17 +2,16 @@ package http
 
 // GET /api/contests/{id}/matrix (《数据从哪里来》): the matrix endpoint belongs to OJI.
 //
-// Thin adapter only: resolve the session principal, call the use case, map the app
+// Thin adapter only: read the resolved principal, call the use case, map the app
 // DTO onto the generated contract type. No SQL, no HTTP fetching, no caching here.
 
 import (
 	"context"
 
-	openapi_types "github.com/oapi-codegen/runtime/types"
-
 	privateapi "jufe-algo/api/gen/go/private"
 	"jufe-algo/internal/oji/app"
 	"jufe-algo/internal/platform/authz"
+	"jufe-algo/internal/platform/httpkit"
 )
 
 // MatrixUseCase is the narrow matrix surface this adapter needs.
@@ -22,20 +21,12 @@ type MatrixUseCase interface {
 
 // MatrixHandler implements the getContestMatrix operation.
 type MatrixHandler struct {
-	sessions SessionReader
-	roles    RoleReader
-	matrix   MatrixUseCase
+	matrix MatrixUseCase
 }
 
 // NewMatrixHandler builds the handler from narrow ports.
-func NewMatrixHandler(sessions SessionReader, roles RoleReader, matrix MatrixUseCase) *MatrixHandler {
-	return &MatrixHandler{sessions: sessions, roles: roles, matrix: matrix}
-}
-
-// principal resolves the caller from the session (same seam as the other OJI handlers).
-func (h *MatrixHandler) principal(ctx context.Context) (authz.Principal, error) {
-	userID := h.sessions.UserID(ctx)
-	return h.roles.Principal(ctx, userID)
+func NewMatrixHandler(matrix MatrixUseCase) *MatrixHandler {
+	return &MatrixHandler{matrix: matrix}
 }
 
 // GetContestMatrix returns the site matrix plus the official ranks. External
@@ -43,7 +34,7 @@ func (h *MatrixHandler) principal(ctx context.Context) (authz.Principal, error) 
 // errors (401/404/500) leave this handler.
 func (h *MatrixHandler) GetContestMatrix(ctx context.Context,
 	request privateapi.GetContestMatrixRequestObject) (privateapi.GetContestMatrixResponseObject, error) {
-	actor, err := h.principal(ctx)
+	actor, err := authz.FromContext(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -70,13 +61,13 @@ func matrixJSON(view app.ContestMatrix) privateapi.ContestMatrix {
 	for _, row := range view.Rows {
 		rank := row.Rank
 		rows = append(rows, privateapi.ContestMatrixRow{
-			UserId: openapi_types.UUID(mustUUID(row.UserID)), Username: row.Username,
+			UserId: httpkit.MustUUID(row.UserID), Username: row.Username,
 			Name: row.Name, ClassName: row.ClassName, AcCount: int(row.ACCount),
 			Rank: &rank, OfficialRank: row.OfficialRank,
 		})
 	}
 	return privateapi.ContestMatrix{
-		ContestId:             openapi_types.UUID(mustUUID(view.ContestID)),
+		ContestId:             httpkit.MustUUID(view.ContestID),
 		Platform:              privateapi.Platform(view.Platform),
 		Problems:              problems,
 		Rows:                  rows,

@@ -1,16 +1,16 @@
 // Command server is the single monolith binary for JUFE Algo (greenfield).
 //
-// Subcommands (《代码怎么组织》 / 《本地跑起来》): serve | migrate | seed. Each subcommand lives
-// in its own file:
+// Subcommands (《代码怎么组织》 / 《本地跑起来》): serve | migrate | seed. Dispatch, shared
+// config/db helpers and the seed subcommand (idempotent initial ADMIN) live here;
+// the larger subcommands live in their own files:
 //
-//	serve.go   composition root, router wiring, graceful shutdown (W1-B21)
-//	migrate.go goose + River migrations and schema assertions (W1-B18)
-//	seed.go    idempotent initial ADMIN (W1-B19)
+//	serve.go   composition root, router wiring, graceful shutdown
+//	migrate.go goose + River migrations and schema assertions
 //	river.go   River migrations + schema assertions
 //	river_client.go River client, queues, workers, periodic jobs
 //	health.go  /healthz probes (DB / migration / River)
 //
-// Session endpoints now live in internal/iam (W2-03): real Argon2id login,
+// Session endpoints now live in internal/iam: real Argon2id login,
 // current session and logout; there is no fake-login path in the binary.
 //
 // No init() and no package-level mutable state (《代码怎么组织》 #7, 《测试怎么做》).
@@ -22,10 +22,13 @@ import (
 	"fmt"
 	"log/slog"
 	"os"
+	"os/signal"
+	"syscall"
 	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	"jufe-algo/internal/adm/seed"
 	"jufe-algo/internal/platform/config"
 	"jufe-algo/internal/platform/db"
 )
@@ -94,4 +97,49 @@ func openDB(ctx context.Context, databaseURL string) (*pgxpool.Pool, error) {
 		return nil, fmt.Errorf("open database: %w", err)
 	}
 	return pool, nil
+}
+
+// seed subcommand: idempotent initial ADMIN creation.
+//
+// Both `jufe-algo seed` and the standalone cmd/seed binary call the same
+// implementation (internal/adm/seed); deployment may use either.
+
+// runSeed creates the initial ADMIN idempotently.
+func runSeed() error {
+	cfg, logger, err := load()
+	if err != nil {
+		return err
+	}
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+	ctx, cancel := context.WithTimeout(ctx, seedTimeout)
+	defer cancel()
+
+	pool, err := openDB(ctx, cfg.DatabaseURL)
+	if err != nil {
+		return err
+	}
+	defer pool.Close()
+
+	result, err := seed.Run(ctx, pool, seed.Params{
+		Username: cfg.BootstrapAdminUsername,
+		Name:     cfg.BootstrapAdminName,
+		Password: cfg.BootstrapAdminPassword,
+	})
+	if err != nil {
+		return err
+	}
+	logSeedResult(logger, result)
+	return nil
+}
+
+// logSeedResult reports the outcome without ever printing the password.
+func logSeedResult(logger *slog.Logger, result seed.Result) {
+	if result.Created {
+		logger.Info("seed: admin created", "username", result.Username, "user_id", result.UserID)
+		fmt.Printf("seed: admin %q created (id=%s)\n", result.Username, result.UserID)
+		return
+	}
+	logger.Info("seed: admin already present; nothing to do", "username", result.Username, "user_id", result.UserID)
+	fmt.Printf("seed: admin %q already present; nothing to do\n", result.Username)
 }

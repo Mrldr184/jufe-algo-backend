@@ -11,12 +11,13 @@ import (
 	"net/http"
 
 	"github.com/google/uuid"
+	openapi_types "github.com/oapi-codegen/runtime/types"
 
 	privateapi "jufe-algo/api/gen/go/private"
 	"jufe-algo/internal/export/app"
+	"jufe-algo/internal/platform/authz"
 	"jufe-algo/internal/platform/clock"
 	"jufe-algo/internal/platform/httpapi"
-	"jufe-algo/internal/platform/problem"
 )
 
 // exportJobsPath is the idempotency scope path (contract path, no query string).
@@ -24,11 +25,6 @@ const exportJobsPath = "/api/export-jobs"
 
 // exportJobPath is the canonical Location prefix of one job.
 const exportJobPath = "/api/export-jobs/"
-
-// SessionReader is the narrow session seam (implemented by *session.Manager).
-type SessionReader interface {
-	UserID(ctx context.Context) string
-}
 
 // IdempotencyStore is the narrow idempotency seam (platform/httpapi store).
 type IdempotencyStore interface {
@@ -38,7 +34,6 @@ type IdempotencyStore interface {
 
 // PrivateHandler implements the four generated export operations.
 type PrivateHandler struct {
-	sessions    SessionReader
 	service     *app.Service
 	idempotency IdempotencyStore
 	clock       clock.Clock
@@ -46,26 +41,17 @@ type PrivateHandler struct {
 }
 
 // NewPrivateHandler wires the EXP private handler.
-func NewPrivateHandler(sessions SessionReader, service *app.Service, idempotency IdempotencyStore,
+func NewPrivateHandler(service *app.Service, idempotency IdempotencyStore,
 	clk clock.Clock, logger *slog.Logger) *PrivateHandler {
 	if logger == nil {
 		logger = slog.Default()
 	}
-	return &PrivateHandler{sessions: sessions, service: service, idempotency: idempotency, clock: clk, logger: logger}
-}
-
-// actor resolves the authenticated caller through the session + IAM.
-func (h *PrivateHandler) actor(ctx context.Context) (app.Actor, error) {
-	userID := h.sessions.UserID(ctx)
-	if userID == "" {
-		return app.Actor{}, problem.ErrUnauthenticated("请先登录。")
-	}
-	return h.service.Identify(ctx, userID)
+	return &PrivateHandler{service: service, idempotency: idempotency, clock: clk, logger: logger}
 }
 
 // GetExportJob returns one owned job (non-owner/missing are both 404).
 func (h *PrivateHandler) GetExportJob(ctx context.Context, request requestGetExportJob) (responseGetExportJob, error) {
-	actor, err := h.actor(ctx)
+	actor, err := authz.FromContext(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -82,3 +68,51 @@ var _ = func(ctx context.Context, request requestGetExportFile) (responseGetExpo
 }
 
 var _ = http.StatusAccepted
+
+// Generated request/response aliases keep the handler signatures readable while
+// remaining exactly the generated types (aliases are identical types, so the
+// strict-server interface is still satisfied).
+
+type (
+	requestGetExportJobs  = privateapi.GetExportJobsRequestObject
+	responseGetExportJobs = privateapi.GetExportJobsResponseObject
+	requestPostExportJob  = privateapi.PostExportJobRequestObject
+	responsePostExportJob = privateapi.PostExportJobResponseObject
+	requestGetExportJob   = privateapi.GetExportJobRequestObject
+	responseGetExportJob  = privateapi.GetExportJobResponseObject
+	requestGetExportFile  = privateapi.GetExportJobFileRequestObject
+	responseGetExportFile = privateapi.GetExportJobFileResponseObject
+)
+
+// Contract projection for export.export_jobs (never exposes file_path/error_message).
+
+// toExportJob maps the app view onto the generated ExportJob.
+func toExportJob(view app.View) privateapi.ExportJob {
+	job := view.Job
+	var targetID *openapi_types.UUID
+	if job.TargetID != nil {
+		id := openapi_types.UUID(*job.TargetID)
+		targetID = &id
+	}
+	var errorCode *string
+	if job.ErrorCode != "" {
+		code := job.ErrorCode
+		errorCode = &code
+	}
+	return privateapi.ExportJob{
+		Id:            openapi_types.UUID(job.ID),
+		TargetType:    privateapi.ExportTargetType(job.TargetType),
+		TargetId:      targetID,
+		Format:        privateapi.ExportFormat(job.Format),
+		PackageFormat: privateapi.ExportPackageFormat(job.PackageFormat),
+		Status:        privateapi.ExportJobStatus(job.Status),
+		Rows:          job.Rows,
+		Students:      job.Students,
+		Bytes:         job.Bytes,
+		ErrorCode:     errorCode,
+		CreatedAt:     job.CreatedAt,
+		FinishedAt:    job.FinishedAt,
+		ExpiresAt:     job.ExpiresAt,
+		Downloadable:  view.Downloadable,
+	}
+}

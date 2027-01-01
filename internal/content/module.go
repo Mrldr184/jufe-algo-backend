@@ -14,9 +14,11 @@ import (
 	"jufe-algo/internal/content/internal/repo"
 	contentrepo "jufe-algo/internal/content/internal/repo/db"
 	"jufe-algo/internal/content/worker"
+	iamapp "jufe-algo/internal/iam/app"
 	"jufe-algo/internal/platform/audit"
 	"jufe-algo/internal/platform/clock"
 	"jufe-algo/internal/platform/db"
+	"jufe-algo/internal/platform/ids"
 )
 
 // Deps are the collaborators cmd/server (or a wire slice) injects.
@@ -26,13 +28,11 @@ type Deps struct {
 	// Clock is the injectable time source (cursor expiry, test seams).
 	Clock clock.Clock
 	// IDs mints UUIDv7 primary keys.
-	IDs contentapp.IDs
+	IDs ids.Source
 	// Audit is the ADM audit writer (nil tolerated; failures only warn).
 	Audit audit.Writer
-	// Sessions resolves the authenticated user id from the request context.
-	Sessions contenthttp.SessionReader
 	// IdentityReader loads public user summaries (implemented by IAM's Reader).
-	IdentityReader contentapp.IdentityReader
+	IdentityReader iamapp.UserDirectory
 	// ActiveUsers lists ACTIVE users for broadcast fan-out (IAM's Reader).
 	ActiveUsers contentapp.ActiveUsersSource
 	// BroadcastEnqueuer inserts the fan-out River job in the caller's tx.
@@ -77,7 +77,7 @@ func New(deps Deps) *Module {
 		Logger: deps.Logger,
 	})
 	return &Module{
-		Private: contenthttp.NewPrivateHandler(deps.Sessions, service, deps.Clock),
+		Private: contenthttp.NewPrivateHandler(service, deps.Clock),
 		Purger:  service,
 		FanOut:  worker.NewBroadcastFanOut(service, deps.Logger),
 		Service: service,

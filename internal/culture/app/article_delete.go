@@ -20,6 +20,8 @@ import (
 
 	"jufe-algo/internal/culture/internal/domain"
 	"jufe-algo/internal/culture/internal/imagestore"
+
+	"jufe-algo/internal/platform/authz"
 )
 
 // DeleteDigest is the audit payload of one deletion.
@@ -37,7 +39,7 @@ type DeleteDigest struct {
 // confirmTitle must match the stored title after trimming (422 otherwise). The
 // permission check runs BEFORE the title comparison so an unauthorized caller
 // cannot probe the title (403, never 422), same order as the task delete.
-func (s *Service) DeleteArticle(ctx context.Context, actor Actor, articleID, confirmTitle string) error {
+func (s *Service) DeleteArticle(ctx context.Context, actor authz.Principal, articleID, confirmTitle string) error {
 	var digest DeleteDigest
 	assetID := ""
 	err := s.tx.WithTx(ctx, func(txCtx context.Context) error {

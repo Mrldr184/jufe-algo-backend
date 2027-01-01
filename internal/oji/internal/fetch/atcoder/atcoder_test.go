@@ -5,6 +5,8 @@ import (
 	"net/http"
 	"net/http/httptest"
 	"net/url"
+	"os"
+	"path/filepath"
 	"reflect"
 	"sync"
 	"testing"
@@ -27,48 +29,41 @@ func (r *recorder) record(req *http.Request) {
 func (r *recorder) all() []url.Values {
 	r.mu.Lock()
 	defer r.mu.Unlock()
-	out := make([]url.Values, len(r.queries))
-	copy(out, r.queries)
-	return out
+	return append([]url.Values(nil), r.queries...)
 }
 
 func newTestFetcher(t *testing.T, handler http.Handler, opts ...Option) *Fetcher {
 	t.Helper()
 	server := httptest.NewServer(handler)
 	t.Cleanup(server.Close)
-	base := []Option{
-		WithBaseURL(server.URL),
-		WithHTTPDoer(server.Client()),
-		WithPageDelay(0),
-	}
+	base := []Option{WithBaseURL(server.URL), WithHTTPDoer(server.Client()), WithPageDelay(0)}
 	return New(append(base, opts...)...)
 }
 
 func writeBody(w io.Writer, body string) { _, _ = io.WriteString(w, body) }
 
-const parseFixture = `[
-  {"id":9001,"epoch_second":1700000100,"problem_id":"abc372_c","contest_id":"abc372","user_id":"tester","language":"C++ (GCC 12.2.0)","result":"AC","execution_time":10},
-  {"id":9002,"epoch_second":1700000000,"problem_id":"ABC001_A","contest_id":"abc001","user_id":"tester","language":"PyPy3","result":"WA","execution_time":20},
-  {"id":9003,"epoch_second":1699999900,"problem_id":"abc372_c","contest_id":"abc372","user_id":"tester","language":"C++ (GCC 12.2.0)","result":"AC","execution_time":30},
-  {"id":9004,"epoch_second":1699999800,"problem_id":"ARC123_B","contest_id":"arc123","user_id":"tester","language":"Rust","result":"AC","execution_time":40}
-]`
+func readFixture(t *testing.T, name string) string {
+	t.Helper()
+	body, err := os.ReadFile(filepath.Join("testdata", name))
+	if err != nil {
+		t.Fatalf("read fixture %s: %v", name, err)
+	}
+	return string(body)
+}
 
 func TestFetchParsesSubmissionsAndSolved(t *testing.T) {
 	var rec recorder
 	fetcher := newTestFetcher(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		rec.record(r)
-		writeBody(w, parseFixture)
+		writeBody(w, readFixture(t, "parse_fixture.json"))
 	}))
 
 	batch, err := fetcher.Fetch(t.Context(), fetch.Request{Username: " tester ", NeedAll: true})
 	if err != nil {
-		t.Fatalf("Fetch returned error: %v", err)
+		t.Fatalf("Fetch: %v", err)
 	}
-	if batch.Platform != "AtCoder" || !batch.FullHistory {
+	if batch.Platform != "AtCoder" || !batch.FullHistory || batch.Aggregate != nil {
 		t.Fatalf("batch meta = %+v", batch)
-	}
-	if batch.Aggregate != nil {
-		t.Fatalf("AtCoder must not emit aggregate/daily: %+v", batch)
 	}
 	if len(batch.Submissions) != 4 {
 		t.Fatalf("submissions = %d, want 4", len(batch.Submissions))
@@ -77,14 +72,9 @@ func TestFetchParsesSubmissionsAndSolved(t *testing.T) {
 	wantNames := []string{"abc372_c", "ABC001_A", "abc372_c", "ARC123_B"}
 	wantVerdicts := []string{"AC", "WA", "AC", "AC"}
 	for i, sub := range batch.Submissions {
-		if sub.ProblemKey != wantKeys[i] {
-			t.Errorf("submissions[%d].ProblemKey = %q, want %q", i, sub.ProblemKey, wantKeys[i])
-		}
-		if sub.ProblemName != wantNames[i] {
-			t.Errorf("submissions[%d].ProblemName = %q, want %q", i, sub.ProblemName, wantNames[i])
-		}
-		if sub.Verdict != wantVerdicts[i] {
-			t.Errorf("submissions[%d].Verdict = %q, want raw %q", i, sub.Verdict, wantVerdicts[i])
+		if sub.ProblemKey != wantKeys[i] || sub.ProblemName != wantNames[i] || sub.Verdict != wantVerdicts[i] {
+			t.Errorf("submission[%d] = %+v, want key/name/verdict %s/%s/%s",
+				i, sub, wantKeys[i], wantNames[i], wantVerdicts[i])
 		}
 	}
 	if batch.Submissions[0].ExternalSubmitID != "9001" || batch.Submissions[0].ContestID != "abc372" {
@@ -93,7 +83,6 @@ func TestFetchParsesSubmissionsAndSolved(t *testing.T) {
 	if got, want := batch.Submissions[0].SubmittedAt, time.Unix(1700000100, 0).UTC(); !got.Equal(want) {
 		t.Errorf("SubmittedAt = %v, want %v", got, want)
 	}
-
 	if len(batch.Solved) != 2 {
 		t.Fatalf("solved = %+v, want 2 entries", batch.Solved)
 	}
@@ -103,13 +92,9 @@ func TestFetchParsesSubmissionsAndSolved(t *testing.T) {
 	if batch.Solved[1].ProblemKey != "abc372_c" || !batch.Solved[1].FirstACAt.Equal(time.Unix(1699999900, 0).UTC()) {
 		t.Errorf("solved[1] = %+v", batch.Solved[1])
 	}
-
 	queries := rec.all()
-	if len(queries) != 1 {
-		t.Fatalf("requests = %d, want 1", len(queries))
-	}
-	if queries[0].Get("user") != "tester" || queries[0].Get("from_second") != "0" {
-		t.Errorf("query = %v", queries[0])
+	if len(queries) != 1 || queries[0].Get("user") != "tester" || queries[0].Get("from_second") != "0" {
+		t.Fatalf("queries = %v, want one user=tester from_second=0", queries)
 	}
 }
 
@@ -117,27 +102,18 @@ func TestFetchIncrementalUsesCheckpoint(t *testing.T) {
 	var rec recorder
 	fetcher := newTestFetcher(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		rec.record(r)
-		writeBody(w, `[
-          {"id":9101,"epoch_second":1700000200,"problem_id":"abc372_d","contest_id":"abc372","result":"AC"},
-          {"id":9102,"epoch_second":1700000300,"problem_id":"abc372_e","contest_id":"abc372","result":"WA"}
-        ]`)
+		writeBody(w, readFixture(t, "incremental.json"))
 	}))
-
-	batch, err := fetcher.Fetch(t.Context(), fetch.Request{
-		Username: "tester", SinceSubmitID: "1700000000",
-	})
+	batch, err := fetcher.Fetch(t.Context(), fetch.Request{Username: "tester", SinceSubmitID: "1700000000"})
 	if err != nil {
-		t.Fatalf("Fetch returned error: %v", err)
+		t.Fatalf("Fetch: %v", err)
 	}
 	if len(batch.Submissions) != 2 {
 		t.Fatalf("submissions = %d, want 2", len(batch.Submissions))
 	}
 	queries := rec.all()
-	if len(queries) != 1 {
-		t.Fatalf("requests = %d, want 1", len(queries))
-	}
-	if got := queries[0].Get("from_second"); got != "1700000000" {
-		t.Fatalf("from_second = %q, want checkpoint 1700000000", got)
+	if len(queries) != 1 || queries[0].Get("from_second") != "1700000000" {
+		t.Fatalf("queries = %v, want checkpoint 1700000000", queries)
 	}
 }
 
@@ -147,15 +123,9 @@ func TestFetchPaginatesAndDeduplicatesBoundary(t *testing.T) {
 		rec.record(r)
 		switch r.URL.Query().Get("from_second") {
 		case "0":
-			writeBody(w, `[
-              {"id":1,"epoch_second":100,"problem_id":"abc_a","contest_id":"abc","result":"AC"},
-              {"id":2,"epoch_second":101,"problem_id":"abc_b","contest_id":"abc","result":"WA"}
-            ]`)
+			writeBody(w, readFixture(t, "page1.json"))
 		case "101":
-			writeBody(w, `[
-              {"id":2,"epoch_second":101,"problem_id":"abc_b","contest_id":"abc","result":"WA"},
-              {"id":3,"epoch_second":102,"problem_id":"abc_c","contest_id":"abc","result":"AC"}
-            ]`)
+			writeBody(w, readFixture(t, "page2.json"))
 		case "102":
 			writeBody(w, "[]")
 		default:
@@ -165,18 +135,17 @@ func TestFetchPaginatesAndDeduplicatesBoundary(t *testing.T) {
 
 	batch, err := fetcher.Fetch(t.Context(), fetch.Request{Username: "tester", NeedAll: true})
 	if err != nil {
-		t.Fatalf("Fetch returned error: %v", err)
+		t.Fatalf("Fetch: %v", err)
 	}
-	var ids []string
+	var ids, froms []string
 	for _, sub := range batch.Submissions {
 		ids = append(ids, sub.ExternalSubmitID)
 	}
-	if want := []string{"1", "2", "3"}; !reflect.DeepEqual(ids, want) {
-		t.Fatalf("submission ids = %v, want %v", ids, want)
-	}
-	var froms []string
 	for _, query := range rec.all() {
 		froms = append(froms, query.Get("from_second"))
+	}
+	if want := []string{"1", "2", "3"}; !reflect.DeepEqual(ids, want) {
+		t.Fatalf("submission ids = %v, want %v", ids, want)
 	}
 	if want := []string{"0", "101", "102"}; !reflect.DeepEqual(froms, want) {
 		t.Fatalf("requested from_second = %v, want %v", froms, want)
@@ -184,29 +153,28 @@ func TestFetchPaginatesAndDeduplicatesBoundary(t *testing.T) {
 }
 
 func TestFetchIsIdempotentForSameFixture(t *testing.T) {
-	fetcher := newTestFetcher(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		writeBody(w, parseFixture)
+	body := readFixture(t, "parse_fixture.json")
+	fetcher := newTestFetcher(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		writeBody(w, body)
 	}))
 	request := fetch.Request{Username: "tester"}
-
 	first, err := fetcher.Fetch(t.Context(), request)
 	if err != nil {
-		t.Fatalf("first Fetch returned error: %v", err)
+		t.Fatalf("first Fetch: %v", err)
 	}
 	second, err := fetcher.Fetch(t.Context(), request)
 	if err != nil {
-		t.Fatalf("second Fetch returned error: %v", err)
+		t.Fatalf("second Fetch: %v", err)
 	}
 	if !reflect.DeepEqual(first, second) {
-		t.Fatalf("same fixture produced different batches: first=%+v second=%+v", first, second)
+		t.Fatalf("same fixture produced different batches: %+v vs %+v", first, second)
 	}
 }
 
 func TestFetchRejectsRowsWithoutProblemKey(t *testing.T) {
-	fetcher := newTestFetcher(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		writeBody(w, `[
-          {"id":1,"epoch_second":100,"problem_id":"","contest_id":"abc","result":"AC"}
-        ]`)
+	body := readFixture(t, "bad_row.json")
+	fetcher := newTestFetcher(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		writeBody(w, body)
 	}))
 	if _, err := fetcher.Fetch(t.Context(), fetch.Request{Username: "tester", NeedAll: true}); err == nil {
 		t.Fatal("expected an error for a row without a problem id")
@@ -231,16 +199,15 @@ func TestFetchClassifiesFailures(t *testing.T) {
 	}
 	for _, test := range cases {
 		t.Run(test.name, func(t *testing.T) {
-			fetcher := newTestFetcher(t, http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			fetcher := newTestFetcher(t, http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
 				if test.status != 0 {
 					w.WriteHeader(test.status)
 				}
 				writeBody(w, test.body)
 			}))
 			_, err := fetcher.Fetch(t.Context(), fetch.Request{Username: "tester", NeedAll: true})
-			kind, ok := fetch.FailureKindOf(err)
-			if !ok || kind != test.want {
-				t.Fatalf("kind = %v (classified=%v), want %s（错误 = %v）", kind, ok, test.want, err)
+			if kind, ok := fetch.FailureKindOf(err); !ok || kind != test.want {
+				t.Fatalf("kind = %v (classified=%v), want %s (err=%v)", kind, ok, test.want, err)
 			}
 		})
 	}

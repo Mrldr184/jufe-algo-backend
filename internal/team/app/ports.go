@@ -6,31 +6,17 @@ package app
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	iamapp "jufe-algo/internal/iam/app"
+	"jufe-algo/internal/platform/problem"
 	"jufe-algo/internal/team/internal/domain"
 )
-
-// TxRunner runs fn inside one PostgreSQL transaction.
-// Implemented by *platform/db.DB; the ctx passed to fn carries the tx.
-type TxRunner interface {
-	WithTx(ctx context.Context, fn func(ctx context.Context) error) error
-}
-
-// IDGenerator mints UUIDv7 ids (platform/ids adapter).
-type IDGenerator interface {
-	NewID() (string, error)
-}
 
 // UserSummary is IAM's cross-domain user projection (no student id, no email).
 // It is an ALIAS so TEAM cannot drift from IAM's visibility rules.
 type UserSummary = iamapp.UserSummary
-
-// UserDirectory loads user summaries by id (implemented by IAM's Reader).
-type UserDirectory interface {
-	GetUsersByIDs(ctx context.Context, userIDs []string) ([]UserSummary, error)
-}
 
 // TeamFilter is the keyset list query (newest first).
 type TeamFilter struct {
@@ -91,7 +77,7 @@ type ApplicationFilter struct {
 
 // ApplicationDecision is one reviewer decision (CAS on PENDING).
 // The reviewer's note is validated by the use case but intentionally NOT
-// persisted (no extra column; 《团队》 W4 note).
+// persisted (no extra column; 《团队》).
 type ApplicationDecision struct {
 	ID         string
 	Status     string
@@ -114,4 +100,29 @@ type ApplicationRepo interface {
 	MarkViewed(ctx context.Context, id, userID string) (domain.Application, error)
 	CountPendingByLeader(ctx context.Context, leaderID string) (int, error)
 	CountUnreadProcessedByUser(ctx context.Context, userID string) (int, error)
+}
+
+// AsProblem translates TEAM domain errors into problem+json errors.
+//
+// Uniqueness -> 409 ALREADY_EXISTS; state/capacity -> 409
+// FAILED_PRECONDITION; out-of-range parameters/limits -> 422 UNPROCESSABLE.
+func AsProblem(err error) error {
+	var de *domain.Error
+	if !errors.As(err, &de) {
+		return err
+	}
+	switch de.Code {
+	case domain.CodeInvalidArgument:
+		return problem.ErrInvalid(de.Message)
+	case domain.CodeNotFound:
+		return problem.ErrNotFound(de.Message)
+	case domain.CodeAlreadyExists:
+		return problem.ErrConflict(problem.AlreadyExists, de.Message)
+	case domain.CodeFailedPrecondition:
+		return problem.ErrConflict(problem.FailedPrecondition, de.Message)
+	case domain.CodeUnprocessable:
+		return problem.ErrUnprocessable(de.Message)
+	default:
+		return err
+	}
 }

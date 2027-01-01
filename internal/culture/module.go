@@ -15,31 +15,25 @@ import (
 	"jufe-algo/internal/culture/internal/repo"
 	culturerepo "jufe-algo/internal/culture/internal/repo/db"
 	"jufe-algo/internal/culture/worker"
+	iamapp "jufe-algo/internal/iam/app"
 	"jufe-algo/internal/platform/audit"
 	"jufe-algo/internal/platform/clock"
 	"jufe-algo/internal/platform/db"
+	"jufe-algo/internal/platform/ids"
 )
-
-// SessionReader is the narrow session seam (platform/session.Manager satisfies it).
-// It is declared here so cmd/server does not import internal/culture/internal/http.
-type SessionReader interface {
-	UserID(ctx context.Context) string
-}
 
 // Deps are the collaborators cmd/server injects.
 type Deps struct {
 	// DB is the tx-aware facade (repositories resolve the ambient tx from ctx).
 	DB *db.DB
-	// Sessions identifies the current user (session cookie is validated upstream).
-	Sessions SessionReader
 	// Clock is the injectable time source (published_at stamps).
 	Clock clock.Clock
 	// IDs mints UUIDv7 ids for articles/assets/honors.
-	IDs app.IDGenerator
+	IDs ids.Source
 	// Audit is the ADM audit writer (nil tolerated; writes are best-effort).
 	Audit audit.Writer
 	// IAMReader resolves author_name snapshots and honor member names.
-	IAMReader app.IAMReader
+	IAMReader iamapp.UserDirectory
 	// UploadDir is the flat culture image directory (UPLOAD_DIR).
 	UploadDir string
 	// AssetGC carries the orphan-asset sweep policy (zero values use the defaults).
@@ -95,7 +89,7 @@ func New(deps Deps) *Module {
 	})
 	return &Module{
 		Service: service,
-		Private: culturehttp.NewPrivateHandler(service, deps.Sessions),
+		Private: culturehttp.NewPrivateHandler(service),
 		Report:  app.NewReportService(repo.NewReportRepo(deps.DB)),
 		AssetGC: worker.NewAssetGC(service, worker.AssetGCOptions{
 			Interval: deps.AssetGC.Interval,

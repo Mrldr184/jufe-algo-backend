@@ -1,6 +1,6 @@
 package repo
 
-// P0 回归：pluginFromRow 必须映射 Challenge / CodeHash / ClaimCodeHash。
+// 回归：pluginFromRow 必须映射 Challenge / CodeHash / ClaimCodeHash。
 // 漏掉 Challenge 会让 token 交换的 PKCE 校验恒失败（合法 code + 正确 verifier → 422）。
 
 import (

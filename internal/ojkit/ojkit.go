@@ -1,9 +1,8 @@
 // Package ojkit is the shared, pure OJ-identity module used by OJD/OJI/TASK/EXP.
 //
 // It is a "shared pure package" like internal/studentid: no IO, no platform
-// dependency, no domain import. Rules come from the legacy v1 implementation
-// (tag legacy-before-greenfield: app/core_data/internal/problem/{key,link,url}.go
-// and spider/canonical.go) and the project owner decisions recorded in ADR-018.
+// dependency, no domain import. Canonical key/link/URL rules follow ADR-018 and
+// the project owner decisions recorded there.
 //
 // # Uniqueness boundary (the single source of truth for solved-problem dedup)
 //

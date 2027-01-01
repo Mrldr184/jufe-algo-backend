@@ -54,7 +54,11 @@ type UnreadCounts struct {
 
 // CreateBroadcast stores the broadcast and enqueues fan-out in one transaction
 // (202 semantics; openapi PostBroadcast).
-func (s *Service) CreateBroadcast(ctx context.Context, actor Actor, in CreateBroadcastInput) (domain.Broadcast, error) {
+func (s *Service) CreateBroadcast(ctx context.Context, actor authz.Principal, in CreateBroadcastInput) (domain.Broadcast, error) {
+	callerID, err := actor.UserUUID()
+	if err != nil {
+		return domain.Broadcast{}, err
+	}
 	if err := s.authorize(actor, authz.BroadcastSend); err != nil {
 		return domain.Broadcast{}, err
 	}
@@ -76,7 +80,7 @@ func (s *Service) CreateBroadcast(ctx context.Context, actor Actor, in CreateBro
 	var created domain.Broadcast
 	err = s.tx.WithTx(ctx, func(txCtx context.Context) error {
 		broadcast, err := s.broadcasts.Create(txCtx, domain.Broadcast{
-			ID: id, AuthorID: actor.ID, AuthorName: actor.Name, Title: title, Body: body,
+			ID: id, AuthorID: callerID, AuthorName: actor.Name, Title: title, Body: body,
 		})
 		if err != nil {
 			return err
@@ -93,16 +97,20 @@ func (s *Service) CreateBroadcast(ctx context.Context, actor Actor, in CreateBro
 }
 
 // ListBroadcasts renders the message center: received (default) or sent.
-func (s *Service) ListBroadcasts(ctx context.Context, actor Actor, scope string,
+func (s *Service) ListBroadcasts(ctx context.Context, actor authz.Principal, scope string,
 	before *BroadcastCursor, limit int) (BroadcastPage, error) {
+	callerID, err := actor.UserUUID()
+	if err != nil {
+		return BroadcastPage{}, err
+	}
 	switch scope {
 	case "", BroadcastScopeReceived:
-		return s.listReceivedBroadcasts(ctx, actor.ID, before, limit)
+		return s.listReceivedBroadcasts(ctx, callerID, before, limit)
 	case BroadcastScopeSent:
 		if err := s.authorize(actor, authz.BroadcastSend); err != nil {
 			return BroadcastPage{}, err
 		}
-		return s.listSentBroadcasts(ctx, actor.ID, before, limit)
+		return s.listSentBroadcasts(ctx, callerID, before, limit)
 	default:
 		return BroadcastPage{}, problem.ErrInvalid("scope 只允许 received 或 sent。")
 	}
@@ -153,13 +161,17 @@ func (s *Service) listSentBroadcasts(ctx context.Context, authorID uuid.UUID,
 
 // MarkBroadcastRead sets my delivery read time; an already-read delivery returns
 // its original read_at (idempotent, openapi).
-func (s *Service) MarkBroadcastRead(ctx context.Context, userID, broadcastID uuid.UUID) (BroadcastReadResult, error) {
+func (s *Service) MarkBroadcastRead(ctx context.Context, actor authz.Principal, broadcastID uuid.UUID) (BroadcastReadResult, error) {
+	callerID, err := actor.UserUUID()
+	if err != nil {
+		return BroadcastReadResult{}, err
+	}
 	var result BroadcastReadResult
-	err := s.tx.WithTx(ctx, func(txCtx context.Context) error {
-		if _, err := s.broadcasts.MarkDeliveryRead(txCtx, broadcastID, userID); err != nil {
+	err = s.tx.WithTx(ctx, func(txCtx context.Context) error {
+		if _, err := s.broadcasts.MarkDeliveryRead(txCtx, broadcastID, callerID); err != nil {
 			return err
 		}
-		readAt, found, err := s.broadcasts.GetDelivery(txCtx, broadcastID, userID)
+		readAt, found, err := s.broadcasts.GetDelivery(txCtx, broadcastID, callerID)
 		if err != nil {
 			return err
 		}
@@ -176,12 +188,16 @@ func (s *Service) MarkBroadcastRead(ctx context.Context, userID, broadcastID uui
 }
 
 // UnreadCounts returns the real-time badge counters (messages + broadcasts).
-func (s *Service) UnreadCounts(ctx context.Context, userID uuid.UUID) (UnreadCounts, error) {
-	messages, err := s.messages.CountUnread(ctx, userID)
+func (s *Service) UnreadCounts(ctx context.Context, actor authz.Principal) (UnreadCounts, error) {
+	callerID, err := actor.UserUUID()
 	if err != nil {
 		return UnreadCounts{}, err
 	}
-	broadcasts, err := s.broadcasts.CountUnread(ctx, userID)
+	messages, err := s.messages.CountUnread(ctx, callerID)
+	if err != nil {
+		return UnreadCounts{}, err
+	}
+	broadcasts, err := s.broadcasts.CountUnread(ctx, callerID)
 	if err != nil {
 		return UnreadCounts{}, err
 	}

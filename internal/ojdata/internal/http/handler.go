@@ -8,7 +8,6 @@ package http
 import (
 	"context"
 	"net/url"
-	"strconv"
 	"strings"
 	"time"
 
@@ -18,12 +17,22 @@ import (
 	privateapi "jufe-algo/api/gen/go/private"
 	"jufe-algo/internal/ojdata/app"
 	"jufe-algo/internal/ojdata/internal/domain"
+	"jufe-algo/internal/platform/authz"
 	"jufe-algo/internal/platform/httpkit"
 	"jufe-algo/internal/platform/problem"
+
+	"jufe-algo/internal/platform/clock"
 )
 
-// PrincipalResolver loads the authenticated caller (cmd/server wires session+IAM).
-type PrincipalResolver func(ctx context.Context) (app.Principal, error)
+// requestPrincipal returns the caller the platform router resolved once per private
+// request; every OJD handler reads it from the request context.
+func requestPrincipal(ctx context.Context) (app.Principal, error) {
+	found, err := authz.FromContext(ctx)
+	if err != nil {
+		return app.Principal{}, err
+	}
+	return app.Principal{UserID: found.UserID, Role: string(found.Role)}, nil
+}
 
 // Handler implements the OJD slice of privateapi.StrictServerInterface.
 type Handler struct {
@@ -32,21 +41,20 @@ type Handler struct {
 	rankings    *app.RankingService
 	contests    *app.ContestService
 	resolve     *app.ResolveService
-	principal   PrincipalResolver
 	now         func() time.Time
 }
 
 // New builds the OJD HTTP handler.
 func New(submissions *app.SubmissionService, statistics *app.StatisticsService,
 	rankings *app.RankingService, contests *app.ContestService,
-	resolve *app.ResolveService, principal PrincipalResolver, clock app.Clock) *Handler {
+	resolve *app.ResolveService, clock clock.Clock) *Handler {
 	return &Handler{submissions: submissions, statistics: statistics, rankings: rankings,
-		contests: contests, resolve: resolve, principal: principal, now: clock.Now}
+		contests: contests, resolve: resolve, now: clock.Now}
 }
 
 // GetSubmissions implements GET /api/submissions.
 func (h *Handler) GetSubmissions(ctx context.Context, request privateapi.GetSubmissionsRequestObject) (privateapi.GetSubmissionsResponseObject, error) {
-	principal, err := h.principal(ctx)
+	principal, err := requestPrincipal(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -77,7 +85,7 @@ func (h *Handler) GetSubmissions(ctx context.Context, request privateapi.GetSubm
 
 // GetSubmission implements GET /api/submissions/{id}.
 func (h *Handler) GetSubmission(ctx context.Context, request privateapi.GetSubmissionRequestObject) (privateapi.GetSubmissionResponseObject, error) {
-	principal, err := h.principal(ctx)
+	principal, err := requestPrincipal(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -90,7 +98,7 @@ func (h *Handler) GetSubmission(ctx context.Context, request privateapi.GetSubmi
 
 // GetUserStatistics implements GET /api/users/{id}/statistics.
 func (h *Handler) GetUserStatistics(ctx context.Context, request privateapi.GetUserStatisticsRequestObject) (privateapi.GetUserStatisticsResponseObject, error) {
-	principal, err := h.principal(ctx)
+	principal, err := requestPrincipal(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -107,7 +115,7 @@ func (h *Handler) GetUserStatistics(ctx context.Context, request privateapi.GetU
 
 // GetUserStatisticsHeatmap implements GET /api/users/{id}/statistics/heatmap.
 func (h *Handler) GetUserStatisticsHeatmap(ctx context.Context, request privateapi.GetUserStatisticsHeatmapRequestObject) (privateapi.GetUserStatisticsHeatmapResponseObject, error) {
-	principal, err := h.principal(ctx)
+	principal, err := requestPrincipal(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -125,7 +133,7 @@ func (h *Handler) GetUserStatisticsHeatmap(ctx context.Context, request privatea
 
 // GetUserStatisticsPlatforms implements GET /api/users/{id}/statistics/platforms.
 func (h *Handler) GetUserStatisticsPlatforms(ctx context.Context, request privateapi.GetUserStatisticsPlatformsRequestObject) (privateapi.GetUserStatisticsPlatformsResponseObject, error) {
-	principal, err := h.principal(ctx)
+	principal, err := requestPrincipal(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -140,11 +148,11 @@ func (h *Handler) GetUserStatisticsPlatforms(ctx context.Context, request privat
 
 // PostProblemsResolve implements POST /api/problems/resolve (pure parsing).
 func (h *Handler) PostProblemsResolve(ctx context.Context, request privateapi.PostProblemsResolveRequestObject) (privateapi.PostProblemsResolveResponseObject, error) {
-	if _, err := h.principal(ctx); err != nil {
+	if _, err := requestPrincipal(ctx); err != nil {
 		return nil, err
 	}
-	if request.Body == nil {
-		return nil, problem.ErrInvalid("请求体缺失。")
+	if err := httpkit.RequireBody(request.Body); err != nil {
+		return nil, err
 	}
 	text := ""
 	if request.Body.Text != nil {
@@ -183,12 +191,11 @@ func submissionQuery(principal app.Principal, params privateapi.GetSubmissionsPa
 		query.ContestID = *params.ContestId
 	}
 	query.From, query.To = params.From, params.To
-	if params.Limit != nil {
-		if *params.Limit < 1 || *params.Limit > 100 {
-			return app.SubmissionQuery{}, problem.ErrInvalid("limit 必须在 1..100 之间。")
-		}
-		query.Limit = *params.Limit
+	limit, err := httpkit.DefaultLimits().ResolveOptionalDetail(params.Limit, "limit 必须在 1..100 之间。")
+	if err != nil {
+		return app.SubmissionQuery{}, err
 	}
+	query.Limit = limit
 	if params.Cursor != nil && *params.Cursor != "" {
 		cursor, err := httpkit.DecodeCursor(*params.Cursor, now)
 		if err != nil {
@@ -233,7 +240,6 @@ func submissionNextLink(query app.SubmissionQuery, last app.Submission, now time
 // (user_id, platform, verdict, contest_id, from, to) and the effective limit.
 func submissionPageURL(query app.SubmissionQuery, cursor string) string {
 	values := url.Values{}
-	values.Set("limit", strconv.Itoa(query.Limit))
 	if query.UserID != "" {
 		values.Set("user_id", query.UserID)
 	}
@@ -252,10 +258,8 @@ func submissionPageURL(query app.SubmissionQuery, cursor string) string {
 	if query.To != nil {
 		values.Set("to", query.To.UTC().Format(time.RFC3339Nano))
 	}
-	if cursor != "" {
-		values.Set("cursor", cursor)
-	}
-	return "/api/submissions?" + values.Encode()
+	base := &url.URL{Path: "/api/submissions", RawQuery: values.Encode()}
+	return httpkit.LinkFor(base, query.Limit, cursor)
 }
 
 // mapping helpers
@@ -281,12 +285,6 @@ func mapSubmission(item app.Submission) privateapi.Submission {
 	}
 }
 
-// uuidOf parses a stored uuid string (ingest guarantees valid UUIDv7).
-func uuidOf(raw string) openapi_types.UUID {
-	parsed, _ := uuid.Parse(raw)
-	return openapi_types.UUID(parsed)
-}
-
 func mapSubmissionAvailability(a domain.Availability) privateapi.SubmissionAvailability {
 	return privateapi.SubmissionAvailability{HistoryAvailable: a.SubmitHistoryAvailable,
 		ExcludedPlatforms: mapPlatformCodes(a.ExcludedPlatforms)}
@@ -307,7 +305,7 @@ func mapPlatformCodes(codes []string) []privateapi.Platform {
 
 func mapStatistics(s app.Statistics) privateapi.UserStatistics {
 	return privateapi.UserStatistics{
-		UserId: uuidOf(s.UserID), Period: privateapi.StatsPeriod(s.Period),
+		UserId: httpkit.MustUUID(s.UserID), Period: privateapi.StatsPeriod(s.Period),
 		SolvedProblems: int(s.SolvedProblems), AcSubmits: int(s.ACSubmits), Submits: int(s.Submits),
 		ActiveDays: int(s.ActiveDays), LastSubmitAt: s.LastSubmitAt,
 		Availability: mapStatisticsAvailability(s.Availability),

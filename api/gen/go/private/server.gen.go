@@ -2980,9 +2980,10 @@ type OJAccountCreateRequest struct {
 	// Example: CODEFORCES
 	Platform Platform `json:"platform"`
 
-	// Username 平台用户名。NOWCODER 必须是 1..20 位纯数字的用户 ID（个人主页链接里的那串数字）；
-	// 可直接粘贴含 nowcoder.com 的个人主页链接，服务端会提取其中的数字 ID。
-	// 其它平台为平台用户名（Codeforces handle 区分大小写）。
+	// Username 平台用户名。写入校验与公开投影（ojcatalog.PublicHandle）同规则：去首尾空白后 1..64 个 UTF-16 码元，
+	// 且不含空白、控制字符或 BOM；NOWCODER 须为 1..20 位数字用户 ID（可直接粘贴含 nowcoder.com 的个人主页链接，
+	// 服务端自动提取其中的数字 ID）；LEETCODE 限 [A-Za-z0-9_-]+；其它平台为平台用户名（Codeforces handle 区分大小写）。
+	// 非法值返回 400 且不落库。
 	Username string `json:"username"`
 }
 
@@ -2993,9 +2994,10 @@ type OJAccountList struct {
 
 // OJAccountPatchRequest 换绑请求（只允许改 username）。
 type OJAccountPatchRequest struct {
-	// Username 平台用户名。NOWCODER 必须是 1..20 位纯数字的用户 ID（个人主页链接里的那串数字）；
-	// 可直接粘贴含 nowcoder.com 的个人主页链接，服务端会提取其中的数字 ID。
-	// 其它平台为平台用户名（Codeforces handle 区分大小写）。
+	// Username 平台用户名。写入校验与公开投影（ojcatalog.PublicHandle）同规则：去首尾空白后 1..64 个 UTF-16 码元，
+	// 且不含空白、控制字符或 BOM；NOWCODER 须为 1..20 位数字用户 ID（可直接粘贴含 nowcoder.com 的个人主页链接，
+	// 服务端自动提取其中的数字 ID）；LEETCODE 限 [A-Za-z0-9_-]+；其它平台为平台用户名（Codeforces handle 区分大小写）。
+	// 非法值返回 400 且不落库。
 	Username string `json:"username"`
 }
 
@@ -3030,9 +3032,9 @@ type OjSyncOverview struct {
 	TotalCount int `json:"total_count"`
 }
 
-// OjSyncPlatform 单个平台的统一视图（只读事实 + 后端计算的可用动作）。
+// OjSyncPlatform 单个平台的统一视图（只读事实 + 后端计算的可用动作）。account 是账号行摘要（插件历史行）；public_account 才是用户主页公开账号。
 type OjSyncPlatform struct {
-	// Account 账号行最小摘要；无账号行时为 null。插件渠道仅在存在历史账号行时返回（含 LEGACY_ACCOUNT），永不伪造用户名。
+	// Account 账号行摘要（platform_accounts；插件渠道仅存在历史账号行时返回，含 LEGACY_ACCOUNT），无账号行时为 null；永不伪造用户名。它不是用户主页公开账号，主页公开账号见 public_account。
 	Account *OjSyncAccount `json:"account"`
 
 	// Actions 后端按展示顺序算好的可用动作；前端不再按平台/渠道补按钮。
@@ -3066,6 +3068,9 @@ type OjSyncPlatform struct {
 	//
 	// Example: CODEFORCES
 	Platform Platform `json:"platform"`
+
+	// PublicAccount 该平台当前对用户主页公开的用户名（GET /api/users/{id} 的 oj_accounts）：SERVER 渠道为账号行的有效 username，PLUGIN 渠道为生效代表授权已记录的 account；未公开或未记录时为 null。仅本人总览返回，不代表已绑定。
+	PublicAccount *string `json:"public_account"`
 
 	// SubmissionCount 该平台在 ojdata.submissions 的当前条数（解绑确认数字）。
 	SubmissionCount int `json:"submission_count"`

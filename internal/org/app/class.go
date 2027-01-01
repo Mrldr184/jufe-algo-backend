@@ -7,20 +7,24 @@ import (
 	"jufe-algo/internal/org/internal/domain"
 	"jufe-algo/internal/platform/audit"
 	"jufe-algo/internal/platform/clock"
+
+	"jufe-algo/internal/platform/tx"
+
+	"jufe-algo/internal/platform/authz"
 )
 
-// ClassService is the class-governance use case (W2-09 / 《班级与名单》).
+// ClassService is the class-governance use case (《班级与名单》).
 type ClassService struct {
 	classes   ClassRepo
 	placement *PlacementService
-	tx        TxRunner
+	tx        tx.Runner
 	clock     clock.Clock
 	audit     audit.Writer
 	logger    *slog.Logger
 }
 
 // NewClassService wires the class use case.
-func NewClassService(classes ClassRepo, placement *PlacementService, tx TxRunner, clk clock.Clock,
+func NewClassService(classes ClassRepo, placement *PlacementService, tx tx.Runner, clk clock.Clock,
 	writer audit.Writer, logger *slog.Logger) *ClassService {
 	return &ClassService{classes: classes, placement: placement, tx: tx, clock: clk, audit: writer, logger: logger}
 }
@@ -35,7 +39,7 @@ type CreateClassInput struct {
 
 // Create inserts a class, reviving an ARCHIVED same-name class instead of
 // failing on the uniqueness rule (《班级与名单》 #1).
-func (s *ClassService) Create(ctx context.Context, actor Actor, in CreateClassInput) (domain.Class, error) {
+func (s *ClassService) Create(ctx context.Context, actor authz.Principal, in CreateClassInput) (domain.Class, error) {
 	classType, err := domain.ValidateClassType(in.Type)
 	if err != nil {
 		return domain.Class{}, err
@@ -105,7 +109,7 @@ type UpdateClassInput struct {
 }
 
 // Update renames/re-colleges a class.
-func (s *ClassService) Update(ctx context.Context, actor Actor, in UpdateClassInput) (domain.Class, error) {
+func (s *ClassService) Update(ctx context.Context, actor authz.Principal, in UpdateClassInput) (domain.Class, error) {
 	name, err := domain.ValidateClassName(in.Name)
 	if err != nil {
 		return domain.Class{}, err
@@ -145,7 +149,7 @@ func (s *ClassService) Update(ctx context.Context, actor Actor, in UpdateClassIn
 }
 
 // Archive soft-deletes a class; roster students or claimed members block it (409).
-func (s *ClassService) Archive(ctx context.Context, actor Actor, classID string) (domain.Class, error) {
+func (s *ClassService) Archive(ctx context.Context, actor authz.Principal, classID string) (domain.Class, error) {
 	var out domain.Class
 	err := s.tx.WithTx(ctx, func(ctx context.Context) error {
 		current, err := s.classes.Get(ctx, classID)
@@ -177,7 +181,7 @@ type MergeInput struct {
 
 // Merge moves roster students and memberships, then archives the source class
 // (《班级与名单》 #3). The source must end with zero references.
-func (s *ClassService) Merge(ctx context.Context, actor Actor, in MergeInput) (int64, error) {
+func (s *ClassService) Merge(ctx context.Context, actor authz.Principal, in MergeInput) (int64, error) {
 	var moved int64
 	err := s.tx.WithTx(ctx, func(ctx context.Context) error {
 		source, err := s.classes.Get(ctx, in.SourceID)
@@ -246,7 +250,7 @@ type ListQuery struct {
 // page and the public class catalog.
 //
 // An absent status means ACTIVE (contract: 缺省只返回 ACTIVE); an explicit
-// ARCHIVED is honoured. R30-7: archived classes must not leak into the default
+// ARCHIVED is honoured: archived classes must not leak into the default
 // admin list just because the query string was omitted.
 func (s *ClassService) List(ctx context.Context, q ListQuery) (ClassPage, error) {
 	classType := ""

@@ -16,7 +16,6 @@ import (
 	"context"
 	"time"
 
-	"jufe-algo/internal/culture/internal/domain"
 	"jufe-algo/internal/culture/internal/imagestore"
 )
 
@@ -72,8 +71,8 @@ func (s *Service) PurgeOrphanAssets(ctx context.Context, createdBefore time.Time
 }
 
 // purgeAssetBatch handles one transaction and returns the assets it removed.
-func (s *Service) purgeAssetBatch(ctx context.Context, createdBefore time.Time, batch int, dryRun bool) ([]domain.Asset, int, error) {
-	var removed []domain.Asset
+func (s *Service) purgeAssetBatch(ctx context.Context, createdBefore time.Time, batch int, dryRun bool) ([]Asset, int, error) {
+	var removed []Asset
 	seen := 0
 	err := s.tx.WithTx(ctx, func(txCtx context.Context) error {
 		candidates, err := s.assets.ListOrphansForUpdate(txCtx, createdBefore, batch)
@@ -111,7 +110,7 @@ func (s *Service) purgeAssetBatch(ctx context.Context, createdBefore time.Time, 
 
 // RemoveAssetFiles deletes the files of the rows a batch already removed. It runs
 // AFTER the commit and never fails the sweep: a leftover file is retried next tick.
-func (s *Service) RemoveAssetFiles(ctx context.Context, assets []domain.Asset) int {
+func (s *Service) RemoveAssetFiles(ctx context.Context, assets []Asset) int {
 	failures := 0
 	for _, asset := range assets {
 		if err := imagestore.Remove(s.uploadDir, asset.StoredName); err != nil {

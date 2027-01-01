@@ -8,6 +8,8 @@ package http
 
 import (
 	"context"
+	"encoding/json"
+	"net/http"
 
 	privateapi "jufe-algo/api/gen/go/private"
 	admapp "jufe-algo/internal/adm/app"
@@ -17,22 +19,15 @@ import (
 	"jufe-algo/internal/platform/problem"
 )
 
-// SessionReader is the narrow session seam (implemented by *session.Manager).
-type SessionReader interface {
-	UserID(ctx context.Context) string
-}
-
 // PrivateHandler implements the OPS operations of the generated private
 // contract (operation logs + system configs). The composition root embeds it
 // next to the other domain handlers, so it implements only its own subset.
 type PrivateHandler struct {
-	logs     *admapp.OperationLogService
-	configs  *admapp.SystemConfigService
-	users    admapp.UserReader
-	sessions SessionReader
-	clock    clock.Clock
-	health   admapp.HealthProvider
-	reports  *admapp.PeriodReportService
+	logs    *admapp.OperationLogService
+	configs *admapp.SystemConfigService
+	clock   clock.Clock
+	health  admapp.HealthProvider
+	reports *admapp.PeriodReportService
 }
 
 // NewPrivateHandler wires the ADM private handler.
@@ -41,60 +36,28 @@ type PrivateHandler struct {
 // httpapi.Snapshot onto it): the ADMIN diagnostics endpoint and /healthz then have
 // exactly one implementation and cannot drift.
 func NewPrivateHandler(logs *admapp.OperationLogService, configs *admapp.SystemConfigService,
-	users admapp.UserReader, sessions SessionReader, clk clock.Clock,
-	health admapp.HealthProvider, reports ...*admapp.PeriodReportService) *PrivateHandler {
+	clk clock.Clock, health admapp.HealthProvider, reports ...*admapp.PeriodReportService) *PrivateHandler {
 	if clk == nil {
 		clk = clock.System{}
 	}
-	h := &PrivateHandler{logs: logs, configs: configs, users: users, sessions: sessions,
-		clock: clk, health: health}
+	h := &PrivateHandler{logs: logs, configs: configs, clock: clk, health: health}
 	if len(reports) > 0 {
 		h.reports = reports[0]
 	}
 	return h
 }
 
-// actor resolves the real operator from the session (401 when anonymous). The
-// role and display-name snapshot come from IAM's reader, never from the client.
-func (h *PrivateHandler) actor(ctx context.Context) (admapp.Actor, error) {
-	userID := h.sessions.UserID(ctx)
-	if userID == "" {
-		return admapp.Actor{}, problem.ErrUnauthenticated("请先登录。")
-	}
-	if h.users == nil {
-		return admapp.Actor{}, problem.ErrUnavailable("用户读取端口未接线。")
-	}
-	summaries, err := h.users.GetUsersByIDs(ctx, []string{userID})
-	if err != nil {
-		return admapp.Actor{}, err
-	}
-	if len(summaries) == 0 {
-		return admapp.Actor{}, problem.ErrUnauthenticated("账号不存在或已被删除。")
-	}
-	summary := summaries[0]
-	name := summary.Name
-	if name == "" {
-		name = summary.Username
-	}
-	return admapp.Actor{
-		ID: summary.ID, Name: name, Role: summary.Role,
-		RequestID: problem.TraceID(ctx),
-	}, nil
-}
-
 // authorize is the single authorization point for the OPS operations: the
 // operation_logs/config reads and writes use admin.operation_logs_config, the system
 // health read uses admin.system_health (《权限与可见性》, both ADMIN-only). It runs before any
 // key or cursor validation so non-admins never learn whether a config key exists.
-func (h *PrivateHandler) authorize(ctx context.Context, action authz.Action) (admapp.Actor, error) {
-	actor, err := h.actor(ctx)
+func (h *PrivateHandler) authorize(ctx context.Context, action authz.Action) (authz.Principal, error) {
+	actor, err := authz.FromContext(ctx)
 	if err != nil {
-		return admapp.Actor{}, err
+		return authz.Principal{}, err
 	}
-	if err := authz.Authorize(
-		authz.Principal{UserID: actor.ID, Role: authz.Role(actor.Role)},
-		action, authz.Attrs{}); err != nil {
-		return admapp.Actor{}, err
+	if err := authz.Authorize(actor, action, authz.Attrs{}); err != nil {
+		return authz.Principal{}, err
 	}
 	return actor, nil
 }
@@ -112,7 +75,7 @@ func (h *PrivateHandler) GetOperationLogs(ctx context.Context, request privateap
 	if err != nil {
 		return nil, err
 	}
-	current := currentCursor(request.Params.Cursor)
+	current := httpkit.StrOr(request.Params.Cursor)
 	if current != "" {
 		createdAt, id, decodeErr := h.decodeLogCursor(current)
 		if decodeErr != nil {
@@ -166,8 +129,8 @@ func (h *PrivateHandler) PatchSystemConfig(ctx context.Context, request privatea
 	if err != nil {
 		return nil, err
 	}
-	if request.Body == nil {
-		return nil, problem.ErrInvalid("请求体缺失。")
+	if err := httpkit.RequireBody(request.Body); err != nil {
+		return nil, err
 	}
 	config, err := h.configs.Update(ctx, actor, request.Key, request.Body.Value)
 	if err != nil {
@@ -196,4 +159,48 @@ func (h *PrivateHandler) GetAdminSystemHealth(ctx context.Context, _ privateapi.
 // limit resolves the contract page bounds (1..100, default 20).
 func (h *PrivateHandler) limit(raw *privateapi.Limit) (int, error) {
 	return httpkit.Limits{Default: admapp.OperationLogDefaultLimit, Max: admapp.OperationLogMaxLimit}.ResolveOptional(raw)
+}
+
+// GetPeriodReport adapts the strict HTTP contract to the staff report use case.
+
+// GetPeriodReport implements GET /api/admin/period-reports.
+func (h *PrivateHandler) GetPeriodReport(ctx context.Context, request privateapi.GetPeriodReportRequestObject) (privateapi.GetPeriodReportResponseObject, error) {
+	actor, err := h.authorize(ctx, authz.PeriodReportRead)
+	if err != nil {
+		return nil, err
+	}
+	if h.reports == nil {
+		return nil, problem.ErrUnavailable("周期报告服务未接线。")
+	}
+	input := admapp.PeriodReportInput{Period: string(request.Params.Period), Actor: actor}
+	if request.Params.Anchor != nil {
+		anchor := request.Params.Anchor.Time.Format("2006-01-02")
+		input.Anchor = &anchor
+	}
+	report, err := h.reports.Generate(ctx, input)
+	if err != nil {
+		return nil, err
+	}
+	body, err := json.Marshal(report)
+	if err != nil {
+		return nil, err
+	}
+	var out privateapi.PeriodReport
+	if err := json.Unmarshal(body, &out); err != nil {
+		return nil, err
+	}
+	if out.Notes == nil {
+		out.Notes = []string{}
+	}
+	return periodReportNoStoreResponse{GetPeriodReport200JSONResponse: privateapi.GetPeriodReport200JSONResponse(out)}, nil
+}
+
+// periodReportNoStoreResponse attaches the private, per-response cache policy before the generated JSON visitor.
+type periodReportNoStoreResponse struct {
+	privateapi.GetPeriodReport200JSONResponse
+}
+
+func (r periodReportNoStoreResponse) VisitGetPeriodReportResponse(w http.ResponseWriter) error {
+	w.Header().Set("Cache-Control", "no-store")
+	return r.GetPeriodReport200JSONResponse.VisitGetPeriodReportResponse(w)
 }

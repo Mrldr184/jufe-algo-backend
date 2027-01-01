@@ -2,7 +2,7 @@
 
 package oji_test
 
-// W3 独立测试（第二段）· 插件同步公开接口的真 PG 端到端（《数据从哪里来》；public.yaml）。
+// 插件同步公开接口的真 PG 端到端（《数据从哪里来》；public.yaml）。
 //
 // 链路：生成的 public strict-server -> 生产错误编码器 -> OJI Module（真 repo/事务）
 //       -> OJD IngestPluginPage（真写 ojdata.submissions 事实；已解决题数由视图 v_solved_problems 现算）。
@@ -11,9 +11,8 @@ package oji_test
 // 门控：JUFE_TEST_POSTGRES_DSN + -tags=integration；每个用例自建 algo_test_* 库并 DROP
 // （testutil.NewTestDatabase），-p 1 串行。
 //
-// 缺陷边界：cmd/server 的协议闸门（package main）不可 import，HTTP 426 未覆盖；
-// cmd/server 当前也未把 RequestErrorEncoder 装到 StdHTTPServerOptions，Header 绑定
-// 错误会是 text/plain——本夹具按契约装编码器，见交付 defect 清单。
+// 边界：协议闸门（package main）不可 import，HTTP 426 由组合根/e2e 覆盖；本夹具
+// 按契约安装 RequestErrorEncoder，Header 绑定错误按 problem+json 400 断言。
 
 import (
 	"bytes"
@@ -125,7 +124,7 @@ func w3cOpen(t *testing.T, platform string) *w3cEnv {
 
 	ojdataModule := ojdata.New(ojdata.Deps{
 		Pool: database.Pool(), Clock: clock.System{}, IDs: ids.New(clock.System{}),
-		TxRunner: database, Logger: logger,
+		Tx: database, Logger: logger,
 	})
 	ojiModule := oji.New(oji.Deps{
 		DB: database, Logger: logger,
@@ -161,7 +160,7 @@ func (e *w3cEnv) seedAuthorization(platform, token, status string, expiresAt tim
 	return id
 }
 
-// seedBinding 写一条 platform_accounts 行，用 binding_version 断言 generation 语义（I-167）。
+// seedBinding 写一条 platform_accounts 行，用 binding_version 断言 generation 语义。
 func (e *w3cEnv) seedBinding(version int) {
 	e.t.Helper()
 	_, err := e.pool.Exec(e.ctx,
@@ -370,13 +369,13 @@ func w3cSessionID(t *testing.T, result w3cHTTPResult) (string, string) {
 	return sessionID, token
 }
 
-// TestW3CIntegrationStartAuthReplay（《数据从哪里来》/2.8-5；I-167）
+// TestW3CIntegrationStartAuthReplay（《数据从哪里来》/2.8-5）
 //
 // 201+Location、同 request_id 200 重放（不重复建会话/run）、device token 认证
 // （错误/过期/撤销/平台不匹配/Header 混用一律 401）、generation=binding_version。
 func TestW3CIntegrationStartAuthReplay(t *testing.T) {
 	env := w3cOpen(t, "LUOGU")
-	env.seedBinding(3) // I-167：generation 是绑定代次，不是 restart 计数
+	env.seedBinding(3) // Generation 是绑定代次，不是 restart 计数
 	env.seedAuthorization("LUOGU", "device-token-A", "ACTIVE", time.Now().Add(90*24*time.Hour))
 
 	body := map[string]any{"platform": "LUOGU", "request_id": "request-0001", "per_page": 20, "remote_count": 3}
@@ -594,7 +593,7 @@ func TestW3CIntegrationPageLifecycle(t *testing.T) {
 	}
 }
 
-// TestW3CIntegrationRestartExceeded（I-167；《数据从哪里来》）
+// TestW3CIntegrationRestartExceeded（《数据从哪里来》）
 //
 // MAX(restart)=3 后同页内容再变化：409 FAILED_PRECONDITION，会话/运行 TERMINATED，
 // completion_reason=restart_exceeded，且不 ingest。
@@ -628,9 +627,8 @@ func TestW3CIntegrationRestartExceeded(t *testing.T) {
 	if got := env.count("SELECT count(*) FROM oj.plugin_sync_pages"); got != 4 {
 		t.Fatalf("receipts = %d，want 4（1 正常页 + 3 重扫，超限页不写回执）", got)
 	}
-	// 规范要求“终止会话/运行并保留断点”（I-167、《数据从哪里来》）：终止态必须落库。
-	// G-34（P3）：实现已修复（internal/oji/app/plugin_sync_page_integration_test.go:105 独立
-	// 硬验证），此处由 KNOWN DEFECT 软断言升级为硬断言，防止回退。
+	// 规范要求“终止会话/运行并保留断点”（《数据从哪里来》）：终止态必须落库。
+	// 这里用硬断言锁定终止态，防止回退。
 	row, run := env.sessionRow(sessionID), env.runRow(sessionID)
 	if row.Status != "TERMINATED" || run.Status != "TERMINATED" {
 		t.Fatalf("restart 超限后终止状态未落库：session=%s expected_page=%d run=%s；"+
@@ -662,7 +660,7 @@ func TestW3CIntegrationPageLimitExceeded(t *testing.T) {
 		t.Fatalf("超限页被 ingest：submissions = %d", got)
 	}
 	// 规范要求超限“终止会话并保留断点”（《数据从哪里来》）：终止态必须落库。
-	// G-34（P3）：硬断言化（实现修复见 internal/oji/app/plugin_sync_page_integration_test.go:130）。
+	// 这里用硬断言锁定终止态。
 	row, run := env.sessionRow(sessionID), env.runRow(sessionID)
 	if row.Status != "TERMINATED" || run.Status != "TERMINATED" {
 		t.Fatalf("页超限后终止状态未落库：session=%s expected_page=%d run=%s；"+

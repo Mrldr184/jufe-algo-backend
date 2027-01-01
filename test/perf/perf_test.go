@@ -1,6 +1,6 @@
 package perf_test
 
-// W3b-09 — performance baseline: 500 users / 200k submissions (《测试怎么做》, appendix 《测试怎么做》).
+// Performance baseline: 500 users / 200k submissions (《测试怎么做》, appendix 《测试怎么做》).
 //
 // The fixture is loaded with set-based operations only (COPY for the two large
 // fact tables; one INSERT ... SELECT-style batch per dimension). Every measured
@@ -37,6 +37,7 @@ import (
 	ojdataapp "jufe-algo/internal/ojdata/app"
 	"jufe-algo/internal/org"
 	orgapp "jufe-algo/internal/org/app"
+	"jufe-algo/internal/platform/authz"
 	"jufe-algo/internal/platform/clock"
 	"jufe-algo/internal/platform/db"
 	"jufe-algo/internal/platform/httpapi"
@@ -165,13 +166,6 @@ func TestPerformanceBaseline(t *testing.T) {
 
 // --- fixture + assembly -----------------------------------------------------
 
-// perfSessions satisfies ORG's required session port. The perf scenarios only call
-// OJD read paths, so no management write ever resolves a principal here.
-type perfSessions struct{}
-
-// UserID reports "no session"; direct use-case calls pass their actor explicitly.
-func (perfSessions) UserID(context.Context) string { return "" }
-
 func setupPerfStack(t *testing.T) *perfStack {
 	t.Helper()
 	dsn := testutil.NewTestDatabase(t)
@@ -194,20 +188,14 @@ func setupPerfStack(t *testing.T) *perfStack {
 	orgModule := org.New(org.Deps{
 		Database: database, Clock: clk, Logger: logger,
 		IAMReader: iamModule.Reader, UserReader: iamModule.Reader, Registrar: iamModule.Registration,
-		// The perf stack exercises OJD read paths only; ORG's HTTP handlers are never
-		// served, so an anonymous session satisfies the required constructor seam.
-		Sessions: perfSessions{},
 	})
-	// Team statistics read the team header through TEAM's cross-domain Reader (W4).
+	// Team statistics read the team header through TEAM's cross-domain Reader.
 	teamModule := team.New(team.Deps{
 		Database: database, Clock: clk, IDs: ids.New(clk), Logger: logger,
 		Users: iamModule.Reader,
 	})
 	module := ojdata.New(ojdata.Deps{
-		Pool: stack.pool, Clock: clk, IDs: ids.New(clk), TxRunner: database,
-		Principal: func(ctx context.Context) (ojdataapp.Principal, error) {
-			return ojdataapp.Principal{UserID: userIDs[0], Role: "STUDENT"}, nil
-		},
+		Pool: stack.pool, Clock: clk, IDs: ids.New(clk), Tx: database,
 		Logger:       logger,
 		ClassMembers: perfClassSource{reader: orgModule.Reader},
 		Teams:        perfTeamSource{reader: teamModule.Reader},
@@ -216,7 +204,7 @@ func setupPerfStack(t *testing.T) *perfStack {
 	if err := module.Rankings.RefreshAll(ctx); err != nil {
 		t.Fatalf("refresh ranking snapshots: %v", err)
 	}
-	stack.server = httptest.NewServer(perfHTTPHandler(module, logger))
+	stack.server = httptest.NewServer(perfHTTPHandler(module, logger, userIDs[0]))
 	return stack
 }
 
@@ -490,12 +478,18 @@ func writePerfReport(t *testing.T, report perfReport) {
 
 // --- HTTP adapter (only the OJD operations measured here) -------------------
 
-func perfHTTPHandler(module *ojdata.Module, logger *slog.Logger) http.Handler {
+// perfHTTPHandler mounts the strict server with the measured caller already
+// resolved in the request context (the platform router's principal stage).
+func perfHTTPHandler(module *ojdata.Module, logger *slog.Logger, userID string) http.Handler {
 	options := privateapi.StrictHTTPServerOptions{
 		RequestErrorHandlerFunc:  httpapi.RequestErrorEncoder(),
 		ResponseErrorHandlerFunc: httpapi.ErrorEncoder(logger),
 	}
-	return privateapi.Handler(privateapi.NewStrictHandlerWithOptions(&perfOJD{module: module}, nil, options))
+	strict := privateapi.Handler(privateapi.NewStrictHandlerWithOptions(&perfOJD{module: module}, nil, options))
+	principal := authz.Principal{UserID: userID, Role: authz.RoleStudent}
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		strict.ServeHTTP(w, r.WithContext(authz.WithPrincipal(r.Context(), principal)))
+	})
 }
 
 type perfOJD struct {

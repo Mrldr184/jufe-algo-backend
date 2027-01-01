@@ -19,6 +19,21 @@ import (
 // only for oversized bodies; 400/422 are for syntax/semantics).
 const MaxJSONBodyBytes int64 = 1 << 20 // 1 MiB
 
+// RequireBody rejects an absent request body with the shared 400
+// INVALID_ARGUMENT; the response detail is part of the HTTP contract.
+func RequireBody[T any](body *T) error {
+	return RequireBodyDetail(body, "请求体缺失。")
+}
+
+// RequireBodyDetail is RequireBody with an explicit detail for endpoints whose
+// contract wording differs from the shared message.
+func RequireBodyDetail[T any](body *T, detail string) error {
+	if body == nil {
+		return problem.ErrInvalid(detail)
+	}
+	return nil
+}
+
 // ParseJSON strictly decodes the request body into dst:
 //   - caps the body at MaxJSONBodyBytes (413 PAYLOAD_TOO_LARGE),
 //   - rejects unknown fields (400 INVALID_ARGUMENT),
@@ -127,4 +142,47 @@ func URLValues(pairs ...string) url.Values {
 		values.Set(pairs[i], pairs[i+1])
 	}
 	return values
+}
+
+// MustUUID parses a stored id. Stored ids come from uuid columns, so an invalid
+// value is a data error and degrades to uuid.Nil instead of failing the response.
+func MustUUID(value string) uuid.UUID {
+	parsed, err := uuid.Parse(value)
+	if err != nil {
+		return uuid.Nil
+	}
+	return parsed
+}
+
+// deref returns *value, or the zero value when value is nil.
+func deref[T any](value *T) T {
+	if value == nil {
+		var zero T
+		return zero
+	}
+	return *value
+}
+
+// StrOr dereferences an optional string ("" when absent).
+func StrOr(value *string) string { return deref(value) }
+
+// TrimmedStrOr dereferences an optional string and trims surrounding spaces
+// ("" when absent).
+func TrimmedStrOr(value *string) string {
+	if value == nil {
+		return ""
+	}
+	return strings.TrimSpace(*value)
+}
+
+// BoolOr dereferences an optional bool (false when absent).
+func BoolOr(value *bool) bool { return deref(value) }
+
+// OptionalString maps an empty string to nil so optional contract fields stay
+// absent instead of rendering as "".
+func OptionalString(value string) *string {
+	if value == "" {
+		return nil
+	}
+	return &value
 }

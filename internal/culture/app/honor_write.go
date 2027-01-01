@@ -38,7 +38,7 @@ func (in UpdateHonorInput) HasAny() bool {
 }
 
 // CreateHonor implements POST /api/culture/honors (honor_write only).
-func (s *Service) CreateHonor(ctx context.Context, actor Actor, input CreateHonorInput) (HonorView, error) {
+func (s *Service) CreateHonor(ctx context.Context, actor authz.Principal, input CreateHonorInput) (HonorView, error) {
 	if !s.can(actor, authz.CultureHonorWrite) {
 		return HonorView{}, AsProblem(domain.Forbidden("只有教师或管理员可以维护荣誉墙。"))
 	}
@@ -67,7 +67,7 @@ func (s *Service) CreateHonor(ctx context.Context, actor Actor, input CreateHono
 
 // UpdateHonor implements PATCH /api/culture/honors/{id}; member_user_ids is a
 // full replacement and an empty array clears the member set.
-func (s *Service) UpdateHonor(ctx context.Context, actor Actor, honorID string, input UpdateHonorInput) (HonorView, error) {
+func (s *Service) UpdateHonor(ctx context.Context, actor authz.Principal, honorID string, input UpdateHonorInput) (HonorView, error) {
 	if !s.can(actor, authz.CultureHonorWrite) {
 		return HonorView{}, AsProblem(domain.Forbidden("只有教师或管理员可以维护荣誉墙。"))
 	}
@@ -96,7 +96,7 @@ func (s *Service) UpdateHonor(ctx context.Context, actor Actor, honorID string, 
 }
 
 // DeleteHonor implements DELETE /api/culture/honors/{id} (physical delete).
-func (s *Service) DeleteHonor(ctx context.Context, actor Actor, honorID string) error {
+func (s *Service) DeleteHonor(ctx context.Context, actor authz.Principal, honorID string) error {
 	if !s.can(actor, authz.CultureHonorWrite) {
 		return AsProblem(domain.Forbidden("只有教师或管理员可以维护荣誉墙。"))
 	}
@@ -114,7 +114,7 @@ func (s *Service) DeleteHonor(ctx context.Context, actor Actor, honorID string) 
 }
 
 // normalizeNewHonor validates and normalizes a create body.
-func normalizeNewHonor(input CreateHonorInput, actor Actor) (domain.Honor, error) {
+func normalizeNewHonor(input CreateHonorInput, actor authz.Principal) (domain.Honor, error) {
 	contest, err := domain.ValidateContestName(input.ContestName)
 	if err != nil {
 		return domain.Honor{}, err

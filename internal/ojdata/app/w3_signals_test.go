@@ -1,6 +1,6 @@
 package app_test
 
-// W3 第二批 —— Signals 作业的确定性与副作用边界（《成就规则目录》）。
+// Signals 作业的确定性与副作用边界（《成就规则目录》）。
 //
 // 「同一数据两次计算 result 必须 DeepEqual」保证信号是可重放的；
 // 「作业不写 achievement_unlocks」保证解锁只发生在评估侧（sink）。
@@ -55,7 +55,8 @@ func (s *countingSink) Sync(ctx context.Context, userID string, signals interfac
 
 type fixedSignalClock struct{ now time.Time }
 
-func (c fixedSignalClock) Now() time.Time { return c.now }
+func (c fixedSignalClock) Now() time.Time                  { return c.now }
+func (c fixedSignalClock) Since(t time.Time) time.Duration { return c.Now().Sub(t) }
 
 func newSignalsService(repo app.SignalRepo) *app.SignalsService {
 	logger := slog.New(slog.NewTextHandler(io.Discard, nil))

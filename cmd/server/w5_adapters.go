@@ -126,7 +126,7 @@ func (a submissionAdapter) CountExportRows(ctx context.Context, userIDs []string
 	})
 }
 
-// --- TEAM/TASK export targets (W5-04/05) ------------------------------------
+// --- TEAM/TASK export targets ------------------------------------
 
 // teamSourceAdapter implements export/app.TeamSource on TEAM's Reader.
 type teamSourceAdapter struct {

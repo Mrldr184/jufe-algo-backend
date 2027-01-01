@@ -203,7 +203,7 @@ func (r *ApplicationRepo) DeleteByUser(ctx context.Context, userID string) (int6
 	return rows, nil
 }
 
-// MarkViewed clears the applicant's unread flag (R-W4-11).
+// MarkViewed clears the applicant's unread flag.
 func (r *ApplicationRepo) MarkViewed(ctx context.Context, id, userID string) (domain.Application, error) {
 	uid, err := parseUUID(id)
 	if err != nil {
@@ -223,7 +223,7 @@ func (r *ApplicationRepo) MarkViewed(ctx context.Context, id, userID string) (do
 	return toApplication(row), nil
 }
 
-// CountPendingByLeader is the leader red dot (R-W4-11).
+// CountPendingByLeader is the leader red dot.
 func (r *ApplicationRepo) CountPendingByLeader(ctx context.Context, leaderID string) (int, error) {
 	leader, err := parseUUID(leaderID)
 	if err != nil {
@@ -236,7 +236,7 @@ func (r *ApplicationRepo) CountPendingByLeader(ctx context.Context, leaderID str
 	return int(count), nil
 }
 
-// CountUnreadProcessedByUser is the non-leader red dot (R-W4-11).
+// CountUnreadProcessedByUser is the non-leader red dot.
 func (r *ApplicationRepo) CountUnreadProcessedByUser(ctx context.Context, userID string) (int, error) {
 	user, err := parseUUID(userID)
 	if err != nil {

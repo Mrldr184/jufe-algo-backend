@@ -1,6 +1,6 @@
 package w7perf_test
 
-// W7-03 report rendering: perf-w7.json (raw), PERF-REPORT.md (human baseline) and
+// Report rendering: perf-w7.json (raw), PERF-REPORT.md (human baseline) and
 // explain.md (EXPLAIN ANALYZE, BUFFERS) next to it. The Markdown report is written
 // even when scenarios fail, so a FAIL always ships with its numbers and evidence.
 
@@ -314,7 +314,7 @@ func writeExportEvidence(b *strings.Builder, r *perfReport) {
 		"ZIP 中无目录条目；job 行的 rows/students/bytes 与磁盘文件一致。" + nl + nl)
 }
 
-// w3bBaseline is the W3b-09 evidence (historical W3 perf record): P50/P95 in ms.
+// w3bBaseline is the perf baseline evidence: P50/P95 in ms.
 var w3bBaseline = map[string][2]float64{
 	"personal-statistics-career":         {2.05, 2.57},
 	"personal-statistics-week":           {3.48, 7.77},

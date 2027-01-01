@@ -8,8 +8,6 @@ import (
 	"context"
 	"time"
 
-	"github.com/google/uuid"
-
 	"jufe-algo/internal/platform/problem"
 )
 
@@ -84,7 +82,7 @@ type DataPurger interface {
 }
 
 // BindSyncEnqueuer enqueues the first full sync of a freshly bound server-scraped
-// platform (W7-R59, 《用户与登录》). Implemented by *ServerSync, so the binding use case
+// platform (《用户与登录》). Implemented by *ServerSync, so the binding use case
 // reuses the one "business row + River job in the same transaction" path instead of
 // opening a second enqueue route; (false, nil) means an active job already exists and
 // is an idempotent no-op, never a failure.
@@ -101,17 +99,6 @@ type CreateAccount struct {
 	BoundAt  time.Time
 }
 
-// TxRunner runs one unit of work in a transaction (platform/db).
-type TxRunner interface {
-	WithTx(ctx context.Context, fn func(ctx context.Context) error) error
-}
-
-// Clock is the injectable time source.
-type Clock interface{ Now() time.Time }
-
-// IDGenerator mints UUIDv7 ids (platform/ids).
-type IDGenerator interface{ New() (uuid.UUID, error) }
-
 // ErrAccountNotFound hides both "missing" and "not yours" (no existence leak).
 var ErrAccountNotFound = problem.ErrNotFound("绑定不存在。")
 
@@ -123,7 +110,7 @@ var ErrBindingExists = problem.ErrConflict(problem.AlreadyExists, "该平台已�
 
 // ErrBindingConflict is the safety net for any other unique violation on the binding
 // table: a constraint the use case did not pre-check must still answer 409 ALREADY_EXISTS,
-// never a 500 (I-169).
+// never a 500.
 var ErrBindingConflict = problem.ErrConflict(problem.AlreadyExists, "平台账号冲突，请检查后重试。")
 
 // ErrTeacherForbidden: teachers have no OJ binding (《用户与登录》).
@@ -143,4 +130,30 @@ var ErrPlatformBindingNotFound = problem.ErrNotFound("该平台没有可解除�
 // A nil port is tolerated only in unit tests as all-zero.
 type PlatformSubmissionCounter interface {
 	PlatformSubmissionCounts(ctx context.Context, userID string) (map[string]int64, error)
+}
+
+// OJI account-deletion purger (《用户与登录》: bindings, authorizations, sync state,
+// sessions and receipts are user-owned).
+//
+// The repository joins IAM's ambient transaction, so this is DB-only and
+// idempotent; OJI never touches the ojdata schema (OJD's purger owns that).
+
+// UserPurgeRepo removes every OJ-owned row of one user on the ambient tx.
+type UserPurgeRepo interface {
+	DeleteUserData(ctx context.Context, userID string) error
+}
+
+// UserPurger adapts the repository to IAM's Purger port.
+type UserPurger struct {
+	repo UserPurgeRepo
+}
+
+// NewUserPurger builds the OJI account-deletion purger.
+func NewUserPurger(repo UserPurgeRepo) *UserPurger {
+	return &UserPurger{repo: repo}
+}
+
+// DeleteUserData implements iam/app.Purger.
+func (p *UserPurger) DeleteUserData(ctx context.Context, userID string) error {
+	return p.repo.DeleteUserData(ctx, userID)
 }

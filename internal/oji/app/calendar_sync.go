@@ -1,8 +1,8 @@
 package app
 
-// 平台赛历抓取用例（W3c-10 / 《数据从哪里来》）。
+// 平台赛历抓取用例（《数据从哪里来》）。
 //
-// 口径沿用旧 v1 的事实（《数据从哪里来》、15 §7）：
+// 口径（《数据从哪里来》、15 §7）：
 //   - 单轮 45s、单平台 20s 预算：某平台慢/挂住不能吃掉整轮；
 //   - 单平台失败只记日志并保留旧数据，绝不影响其它平台；
 //   - **只 upsert 不删**：过期赛程行保留，历史赛程不会因为一次抓取失败而消失；
@@ -17,15 +17,17 @@ import (
 
 	ojdataapp "jufe-algo/internal/ojdata/app"
 	"jufe-algo/internal/oji/internal/calendar"
+
+	"jufe-algo/internal/platform/clock"
 )
 
 const (
-	// CalendarRoundBudget bounds one fetch round (legacy v1: 45s).
+	// CalendarRoundBudget bounds one fetch round (45s).
 	CalendarRoundBudget = 45 * time.Second
-	// CalendarPlatformBudget bounds one platform inside a round (legacy v1: 20s).
+	// CalendarPlatformBudget bounds one platform inside a round (20s).
 	CalendarPlatformBudget = 20 * time.Second
 	// calendarDefaultKind is the stored kind for rows whose fetcher sets none.
-	// The legacy task wrote "other"; ojdata.contest_calendar.kind defaults to ''.
+	// Rows without a fetcher-set kind use "other"; ojdata.contest_calendar.kind defaults to ''.
 	calendarDefaultKind = "other"
 )
 
@@ -33,12 +35,12 @@ const (
 type CalendarSync struct {
 	fetchers []CalendarFetcher
 	sink     CalendarSink
-	clock    Clock
+	clock    clock.Clock
 	logger   *slog.Logger
 }
 
 // NewCalendarSync builds the calendar use case.
-func NewCalendarSync(fetchers []CalendarFetcher, sink CalendarSink, clock Clock, logger *slog.Logger) *CalendarSync {
+func NewCalendarSync(fetchers []CalendarFetcher, sink CalendarSink, clock clock.Clock, logger *slog.Logger) *CalendarSync {
 	if logger == nil {
 		logger = slog.Default()
 	}

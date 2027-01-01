@@ -1,10 +1,10 @@
 package app_test
 
-// W3 matrix aggregate reader — real PostgreSQL (L3).
+// Matrix aggregate reader — real PostgreSQL (L3).
 //
 // 断言：
 //   - 站内聚合来自 ojdata.submissions（每题 AC 人数 + 每用户 AC 题数）；
-//   - 展示字段来自 IAM/ORG Reader（OJD 不再 JOIN iam/org）；
+//   - 展示字段来自 IAM/ORG Reader（OJD 不 JOIN iam/org）；
 //   - 缺失/软删用户的行消失；
 //   - 读取前后 ojdata 全部业务表行数不变（不落库）；
 //   - 未知比赛 -> ErrContestNotFound，空比赛返回空聚合。
@@ -15,14 +15,12 @@ import (
 	"context"
 	"errors"
 	"testing"
-	"time"
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
 	"jufe-algo/internal/ojdata/app"
 	"jufe-algo/internal/ojdata/internal/domain"
 	"jufe-algo/internal/ojdata/internal/repo"
-	"jufe-algo/internal/platform/db"
 	"jufe-algo/test/testutil"
 )
 
@@ -47,16 +45,8 @@ func ojdataTableCounts(t *testing.T, pool *pgxpool.Pool) map[string]int64 {
 
 func TestContestAggregateReaderIntegration(t *testing.T) {
 	testutil.RequirePostgres(t, "contest aggregates")
-	dsn := testutil.NewTestDatabase(t)
-	testutil.ApplyMigrations(t, dsn)
-
-	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
-	defer cancel()
-	pool, err := db.Open(ctx, dsn)
-	if err != nil {
-		t.Fatalf("open pool: %v", err)
-	}
-	defer pool.Close()
+	pool := testutil.NewTestPool(t)
+	ctx := context.Background()
 
 	// 夹具：一场比赛 + 两条 AC + 一条 WA（三个用户，其中一个用户不在 IAM 投影里）。
 	var contestID string

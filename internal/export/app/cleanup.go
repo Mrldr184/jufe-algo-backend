@@ -21,7 +21,7 @@ import (
 const cleanupBatch = 200
 
 // CleanupExpired deletes expired artifacts and, 30 days after the file window,
-// the job rows (《数据长什么样》). It first reclaims stale non-terminal jobs (W5-R10c).
+// the job rows (《数据长什么样》). It first reclaims stale non-terminal jobs.
 // Safe to run repeatedly: missing files are not errors and file_path is cleared
 // after the first successful removal.
 //
@@ -65,7 +65,7 @@ func (s *Service) CleanupExpired(ctx context.Context) (int, error) {
 }
 
 // FailStale reclaims QUEUED/RUNNING jobs stuck past the 2h execution guard
-// (W5-R10c). Without it a crashed or killed worker leaves the row non-terminal
+// Without it a crashed or killed worker leaves the row non-terminal
 // forever, CountInFlight stays at 1 and the requester is pinned to 409.
 //
 // Each reclaimed job gets one export.job.failed audit row carrying errorCode=

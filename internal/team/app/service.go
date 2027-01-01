@@ -5,9 +5,12 @@ import (
 	"log/slog"
 	"strings"
 
+	iamapp "jufe-algo/internal/iam/app"
 	"jufe-algo/internal/platform/audit"
 	"jufe-algo/internal/platform/authz"
 	"jufe-algo/internal/platform/clock"
+	"jufe-algo/internal/platform/ids"
+	"jufe-algo/internal/platform/tx"
 	"jufe-algo/internal/team/internal/domain"
 )
 
@@ -16,10 +19,10 @@ type Deps struct {
 	Teams        TeamRepo
 	Members      MemberRepo
 	Applications ApplicationRepo
-	Users        UserDirectory
-	Tx           TxRunner
+	Users        iamapp.UserDirectory
+	Tx           tx.Runner
 	Clock        clock.Clock
-	IDs          IDGenerator
+	IDs          ids.Source
 	Audit        audit.Writer
 	Logger       *slog.Logger
 }
@@ -29,11 +32,11 @@ type Service struct {
 	teams        TeamRepo
 	members      MemberRepo
 	applications ApplicationRepo
-	users        UserDirectory
+	users        iamapp.UserDirectory
 	reader       *Reader
-	tx           TxRunner
+	tx           tx.Runner
 	clock        clock.Clock
-	ids          IDGenerator
+	ids          ids.Source
 	audit        audit.Writer
 	logger       *slog.Logger
 }
@@ -53,8 +56,8 @@ func NewService(deps Deps) *Service {
 }
 
 // CreateTeam creates the team and its LEADER membership atomically (《团队》 #1).
-func (s *Service) CreateTeam(ctx context.Context, actor Actor, in CreateTeamInput) (domain.Team, error) {
-	if err := authz.Authorize(actor.Principal, authz.TeamCreateApply, authz.Attrs{}); err != nil {
+func (s *Service) CreateTeam(ctx context.Context, actor authz.Principal, in CreateTeamInput) (domain.Team, error) {
+	if err := authz.Authorize(actor, authz.TeamCreateApply, authz.Attrs{}); err != nil {
 		return domain.Team{}, err
 	}
 	name, err := domain.ValidateTeamName(in.Name)
@@ -69,24 +72,25 @@ func (s *Service) CreateTeam(ctx context.Context, actor Actor, in CreateTeamInpu
 	if err != nil {
 		return domain.Team{}, err
 	}
-	id, err := s.ids.NewID()
+	idUUID, err := s.ids.New()
 	if err != nil {
 		return domain.Team{}, err
 	}
+	id := idUUID.String()
 	var out domain.Team
 	err = s.tx.WithTx(ctx, func(txCtx context.Context) error {
-		if _, found, err := s.members.GetByUser(txCtx, actor.Principal.UserID); err != nil {
+		if _, found, err := s.members.GetByUser(txCtx, actor.UserID); err != nil {
 			return err
 		} else if found {
 			return domain.AlreadyExists("已在团队中，一人只能加入一个团队。")
 		}
 		created, err := s.teams.Create(txCtx, domain.Team{
-			ID: id, Name: name, Intro: intro, Announcement: announcement, LeaderID: actor.Principal.UserID,
+			ID: id, Name: name, Intro: intro, Announcement: announcement, LeaderID: actor.UserID,
 		})
 		if err != nil {
 			return err
 		}
-		if err := s.members.Insert(txCtx, created.ID, actor.Principal.UserID, domain.MemberRoleLeader); err != nil {
+		if err := s.members.Insert(txCtx, created.ID, actor.UserID, domain.MemberRoleLeader); err != nil {
 			return err
 		}
 		out = created
@@ -103,14 +107,14 @@ func (s *Service) CreateTeam(ctx context.Context, actor Actor, in CreateTeamInpu
 }
 
 // UpdateTeam renames/updates a team; the leader or an administrator may write.
-func (s *Service) UpdateTeam(ctx context.Context, actor Actor, teamID string, in UpdateTeamInput) (domain.Team, error) {
+func (s *Service) UpdateTeam(ctx context.Context, actor authz.Principal, teamID string, in UpdateTeamInput) (domain.Team, error) {
 	var out domain.Team
 	err := s.tx.WithTx(ctx, func(txCtx context.Context) error {
 		team, err := s.teams.Lock(txCtx, teamID)
 		if err != nil {
 			return err
 		}
-		if err := authz.Authorize(actor.Principal, authz.TeamReview, authz.Attrs{LeaderID: team.LeaderID}); err != nil {
+		if err := authz.Authorize(actor, authz.TeamReview, authz.Attrs{LeaderID: team.LeaderID}); err != nil {
 			return err
 		}
 		if err := domain.CheckTeamActive(team); err != nil {
@@ -156,7 +160,7 @@ func (s *Service) UpdateTeam(ctx context.Context, actor Actor, teamID string, in
 		fields = append(fields, "announcement")
 	}
 	action := "team.update"
-	if actor.Principal.Role == authz.RoleAdmin {
+	if actor.Role == authz.RoleAdmin {
 		action = "admin.team.update"
 	}
 	s.auditWrite(ctx, actor, action, "team", out.ID, map[string]any{"teamId": out.ID, "fields": fields})
@@ -182,7 +186,7 @@ func (s *Service) GetUserTeam(ctx context.Context, targetUserID string) (UserTea
 
 // ListTeams returns one keyset page. Empty status defaults to ACTIVE;
 // status=DISBANDED is an explicit filter for the admin team page.
-func (s *Service) ListTeams(ctx context.Context, actor Actor, in ListTeamsInput) (TeamPage, error) {
+func (s *Service) ListTeams(ctx context.Context, actor authz.Principal, in ListTeamsInput) (TeamPage, error) {
 	status, err := domain.ValidateTeamStatusFilter(in.Status)
 	if err != nil {
 		return TeamPage{}, err
@@ -214,7 +218,7 @@ func (s *Service) ListTeams(ctx context.Context, actor Actor, in ListTeamsInput)
 		page.HasMore = true
 		items = items[:limit]
 	}
-	views, err := s.teamViews(ctx, items, actor.Principal.UserID)
+	views, err := s.teamViews(ctx, items, actor.UserID)
 	if err != nil {
 		return TeamPage{}, err
 	}
@@ -226,7 +230,7 @@ func (s *Service) ListTeams(ctx context.Context, actor Actor, in ListTeamsInput)
 }
 
 // GetTeam returns the team with members, leader projection and my_role.
-func (s *Service) GetTeam(ctx context.Context, actor Actor, teamID string) (TeamDetail, error) {
+func (s *Service) GetTeam(ctx context.Context, actor authz.Principal, teamID string) (TeamDetail, error) {
 	team, err := s.teams.Get(ctx, teamID)
 	if err != nil {
 		return TeamDetail{}, err
@@ -253,7 +257,7 @@ func (s *Service) GetTeam(ctx context.Context, actor Actor, teamID string) (Team
 			user = UserSummary{ID: member.UserID}
 		}
 		detail.Members = append(detail.Members, MemberView{User: user, Role: member.Role, JoinedAt: member.JoinedAt})
-		if member.UserID == actor.Principal.UserID {
+		if member.UserID == actor.UserID {
 			detail.MyRole = member.Role
 		}
 	}

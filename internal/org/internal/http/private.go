@@ -5,7 +5,7 @@
 // problem+json errors and rendered by the composition root's ErrorEncoder.
 //
 // Per-resource operations live in class_http.go / roster_http.go; this file holds
-// the handler assembly, session-principal resolution and the shared pagination
+// the handler assembly, principal resolution and the shared pagination
 // helpers (kept small per appendix I's file-size budget).
 package http
 
@@ -14,9 +14,9 @@ import (
 	"sort"
 
 	privateapi "jufe-algo/api/gen/go/private"
+	iamapp "jufe-algo/internal/iam/app"
 	orgapp "jufe-algo/internal/org/app"
 	"jufe-algo/internal/platform/authz"
-	"jufe-algo/internal/platform/problem"
 )
 
 // PrivateHandler implements exactly the class/roster operations of the private
@@ -29,82 +29,31 @@ type PrivateHandler struct {
 	roster      *orgapp.RosterService
 	rosterAdmin *orgapp.RosterAdminService
 	reader      *orgapp.Reader
-	users       orgapp.UserReader
-	sessions    SessionReader
+	users       iamapp.UserDirectory
 }
 
-// SessionReader exposes the authenticated session user id.
-//
-// Implemented by platform/session.Manager. The interface stays local so the
-// handler is testable with a fake and the ORG domain never imports scs.
-type SessionReader interface {
-	UserID(ctx context.Context) string
-}
-
-// NewPrivateHandler wires the ORG private handler.
+// NewPrivateHandler wires the ORG private handler. users renders class members
+// and resolves names; the caller of each request is not looked up here (the
+// platform router puts the resolved principal in the request context).
 func NewPrivateHandler(classes *orgapp.ClassService, roster *orgapp.RosterService,
-	rosterAdmin *orgapp.RosterAdminService, reader *orgapp.Reader, users orgapp.UserReader,
-	sessions SessionReader) *PrivateHandler {
+	rosterAdmin *orgapp.RosterAdminService, reader *orgapp.Reader, users iamapp.UserDirectory) *PrivateHandler {
 	return &PrivateHandler{classes: classes, roster: roster, rosterAdmin: rosterAdmin,
-		reader: reader, users: users, sessions: sessions}
-}
-
-// actor resolves the real operator of a management write from the session.
-//
-// Audit attribution must name the actual user (《班级与名单》 #4 / ADR-009): the id,
-// name snapshot and role come from IAM's reader, the request id from the
-// middleware. The session-version middleware normally rejects stale sessions
-// first; a session that no longer resolves to a user is treated as anonymous.
-func (h *PrivateHandler) actor(ctx context.Context) (orgapp.Actor, error) {
-	userID := h.sessions.UserID(ctx)
-	if userID == "" {
-		return orgapp.Actor{}, problem.ErrUnauthenticated("请先登录。")
-	}
-	if h.users == nil {
-		return orgapp.Actor{}, problem.ErrUnavailable("用户读取端口未接线。")
-	}
-	summaries, err := h.users.GetUsersByIDs(ctx, []string{userID})
-	if err != nil {
-		return orgapp.Actor{}, err
-	}
-	if len(summaries) == 0 {
-		return orgapp.Actor{}, problem.ErrUnauthenticated("请先登录。")
-	}
-	user := summaries[0]
-	name := user.Name
-	if name == "" {
-		name = user.Username
-	}
-	return orgapp.Actor{ID: user.ID, Name: name, Role: user.Role, RequestID: problem.TraceID(ctx)}, nil
+		reader: reader, users: users}
 }
 
 // authorize resolves the operator and enforces one authz action BEFORE the
 // handler touches a resource. It is the single authorization point for the six
 // ORG management writes (《权限与可见性》: classes.write / roster.write are ADMIN-only),
 // so an unauthorized caller gets 403 without learning whether the id exists.
-func (h *PrivateHandler) authorize(ctx context.Context, action authz.Action) (orgapp.Actor, error) {
-	actor, err := h.actor(ctx)
+func (h *PrivateHandler) authorize(ctx context.Context, action authz.Action) (authz.Principal, error) {
+	actor, err := authz.FromContext(ctx)
 	if err != nil {
-		return orgapp.Actor{}, err
+		return authz.Principal{}, err
 	}
-	if err := authz.Authorize(
-		authz.Principal{UserID: actor.ID, Role: authz.Role(actor.Role)},
-		action, authz.Attrs{}); err != nil {
-		return orgapp.Actor{}, err
+	if err := authz.Authorize(actor, action, authz.Attrs{}); err != nil {
+		return authz.Principal{}, err
 	}
 	return actor, nil
-}
-
-// paginationLimit clamps the contract limit (1..100, default 20).
-func paginationLimit(raw *privateapi.Limit) (int, error) {
-	if raw == nil {
-		return 20, nil
-	}
-	limit := int(*raw)
-	if limit < 1 || limit > 100 {
-		return 0, problem.ErrInvalid("limit 必须在 1..100。")
-	}
-	return limit, nil
 }
 
 // cursorStart resolves the member-list cursor to a slice offset.

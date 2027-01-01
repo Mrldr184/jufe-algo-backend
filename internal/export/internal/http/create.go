@@ -19,13 +19,19 @@ import (
 	privateapi "jufe-algo/api/gen/go/private"
 	"jufe-algo/internal/export/app"
 	"jufe-algo/internal/export/internal/domain"
+	"jufe-algo/internal/platform/authz"
 	"jufe-algo/internal/platform/httpapi"
+	"jufe-algo/internal/platform/httpkit"
 	"jufe-algo/internal/platform/problem"
 )
 
 // PostExportJob creates one asynchronous export job.
 func (h *PrivateHandler) PostExportJob(ctx context.Context, request requestPostExportJob) (responsePostExportJob, error) {
-	actor, err := h.actor(ctx)
+	actor, err := authz.FromContext(ctx)
+	if err != nil {
+		return nil, err
+	}
+	userID, err := actor.UserUUID()
 	if err != nil {
 		return nil, err
 	}
@@ -38,7 +44,7 @@ func (h *PrivateHandler) PostExportJob(ctx context.Context, request requestPostE
 		return nil, err
 	}
 	scope := httpapi.IdempotencyScope{
-		UserID: actor.ID, Method: http.MethodPost, Path: exportJobsPath,
+		UserID: userID, Method: http.MethodPost, Path: exportJobsPath,
 		Key: key, Fingerprint: fingerprintOf(in),
 	}
 	outcome, err := h.idempotency.Begin(ctx, scope)
@@ -47,7 +53,7 @@ func (h *PrivateHandler) PostExportJob(ctx context.Context, request requestPostE
 	}
 	if outcome.Replay && outcome.ResultID != nil {
 		// The idempotency layer owns the verdict: Replay records the C1 audit with
-		// idempotentReplay=true and returns the existing job (W5-R10g).
+		// idempotentReplay=true and returns the existing job.
 		view, err := h.service.Replay(ctx, actor, *outcome.ResultID)
 		if err != nil {
 			return nil, err
@@ -70,8 +76,8 @@ func (h *PrivateHandler) PostExportJob(ctx context.Context, request requestPostE
 
 // parseCreateInput validates syntax (400) and normalizes options (400/422).
 func parseCreateInput(body *privateapi.ExportJobCreateRequest) (domain.CreateInput, error) {
-	if body == nil {
-		return domain.CreateInput{}, problem.ErrInvalid("请求体不能为空。")
+	if err := httpkit.RequireBodyDetail(body, "请求体不能为空。"); err != nil {
+		return domain.CreateInput{}, err
 	}
 	target := domain.TargetType(body.TargetType)
 	format := domain.Format(body.Format)

@@ -1,6 +1,6 @@
 package app_test
 
-// Plugin-sync use-case tests (W3d slice B): fake ports only, no Postgres.
+// Plugin-sync use-case tests: fake ports only, no Postgres.
 
 import (
 	"context"
@@ -66,50 +66,47 @@ func syncDigest(records []app.PluginSyncRecord) string {
 	return domain.PluginSyncPageDigest(digests)
 }
 
+func submitInput(sessionID, token string, page int, records []app.PluginSyncRecord, digest string) app.SubmitPluginSyncPageInput {
+	return app.SubmitPluginSyncPageInput{
+		SessionID: sessionID, Token: token, Page: page, Records: records, Digest: digest, HasNext: true,
+	}
+}
+
 func TestPluginSyncCreateIsIdempotentAndUsesBindingGeneration(t *testing.T) {
 	store := newFakeSyncStore()
 	store.binding, store.bindingFound = 3, true
 	auth := &fakeSyncAuth{row: syncAuthorization()}
-	ingest := &fakePageIngest{}
-	svc := newPluginSyncService(store, auth, ingest)
+	svc := newPluginSyncService(store, auth, &fakePageIngest{})
 	in := app.CreatePluginSyncSessionInput{
 		Token: "device-token", Platform: "LUOGU", RequestID: "request-0001", PerPage: 20, RemoteCount: 100,
 	}
-
 	first, err := svc.Create(context.Background(), in)
 	if err != nil {
 		t.Fatalf("first Create: %v", err)
 	}
-	if !first.Created || first.Session.ID != syncSessionID || len(first.Token) != 64 {
-		t.Fatalf("first grant = %+v", first)
-	}
-	if first.Session.Generation != 3 {
-		t.Fatalf("generation = %d, want binding version 3", first.Session.Generation)
+	if !first.Created || first.Session.ID != syncSessionID || len(first.Token) != 64 || first.Session.Generation != 3 {
+		t.Fatalf("first grant = %+v, want created with generation 3", first)
 	}
 	if len(store.sessions) != 1 || len(store.runs) != 1 || !auth.touched {
-		t.Fatalf("sessions=%d runs=%d touched=%v", len(store.sessions), len(store.runs), auth.touched)
+		t.Fatalf("sessions=%d runs=%d touched=%v, want 1/1/true", len(store.sessions), len(store.runs), auth.touched)
 	}
-
 	second, err := svc.Create(context.Background(), in)
 	if err != nil {
 		t.Fatalf("second Create: %v", err)
 	}
-	if second.Created || second.Session.ID != first.Session.ID {
-		t.Fatalf("replay grant = %+v, want same session and Created=false", second)
-	}
-	if second.Token == first.Token {
-		t.Fatal("replay must rotate the session token")
+	if second.Created || second.Session.ID != first.Session.ID || second.Token == first.Token {
+		t.Fatalf("replay grant = %+v, want same session, Created=false, rotated token", second)
 	}
 	if second.Session.Status != domain.PluginSyncSessionActive || !second.Session.ExpiresAt.Equal(syncNow.Add(domain.PluginSessionTTL)) {
-		t.Fatalf("active replay grant = %+v, want ACTIVE session with extended TTL", second.Session)
+		t.Fatalf("replay session = %+v, want ACTIVE with extended TTL", second.Session)
 	}
 	if len(store.sessions) != 1 || len(store.runs) != 1 {
 		t.Fatalf("replay duplicated rows: sessions=%d runs=%d", len(store.sessions), len(store.runs))
 	}
 }
 
-// TestPluginSyncReplayTerminalReturnsStatusWithoutToken covers 终态重放自愈：DONE/TERMINATED
-// 不再被当成可续传 ACTIVE——不轮换 token、不续期、不新增 RUN，也不泄露出可用 token。
+// TestPluginSyncReplayTerminalReturnsStatusWithoutToken: DONE/TERMINATED 重放不轮换 token、
+// 不续期、不新增 RUN，也不泄露可用 token。
 func TestPluginSyncReplayTerminalReturnsStatusWithoutToken(t *testing.T) {
 	cases := []struct {
 		name       string
@@ -124,9 +121,7 @@ func TestPluginSyncReplayTerminalReturnsStatusWithoutToken(t *testing.T) {
 		t.Run(tc.name, func(t *testing.T) {
 			store := newFakeSyncStore()
 			session := syncSession("old-token", 2)
-			session.Status = tc.stored
-			session.RequestIDHash = domain.HashSecret("request-done-0001")
-			session.ExpiresAt = syncNow.Add(10 * time.Minute)
+			session.Status, session.RequestIDHash, session.ExpiresAt = tc.stored, domain.HashSecret("request-done-0001"), syncNow.Add(10*time.Minute)
 			store.sessions[session.ID] = session
 			store.runs[session.ID] = app.PluginSyncRun{
 				ID: session.ID, AuthorizationID: syncAuthID, UserID: syncUserID, Platform: "LUOGU",
@@ -141,25 +136,19 @@ func TestPluginSyncReplayTerminalReturnsStatusWithoutToken(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Create: %v", err)
 			}
-			if grant.Created || grant.Session.ID != session.ID {
-				t.Fatalf("grant = %+v, want replayed same session Created=false", grant)
-			}
-			if grant.Session.Status != tc.wantStatus {
-				t.Fatalf("grant status = %q, want %q", grant.Session.Status, tc.wantStatus)
-			}
-			if grant.Token != "" {
-				t.Fatalf("terminal replay leaked token %q, want empty", grant.Token)
+			if grant.Created || grant.Session.ID != session.ID || grant.Session.Status != tc.wantStatus || grant.Token != "" {
+				t.Fatalf("grant = %+v, want replay status %s without token", grant, tc.wantStatus)
 			}
 			if store.tokenUpdateCalls != 0 {
-				t.Fatalf("token update calls = %d, want 0 (terminal replay must not rotate)", store.tokenUpdateCalls)
+				t.Fatalf("token update calls = %d, want 0", store.tokenUpdateCalls)
 			}
 			stored := store.sessions[session.ID]
 			if stored.Status != tc.stored || !stored.ExpiresAt.Equal(session.ExpiresAt) || *stored.TokenHash != beforeToken {
-				t.Fatalf("stored session mutated on replay: %+v, want original status/expiry/token hash", stored)
+				t.Fatalf("stored session mutated on replay: %+v", stored)
 			}
 			if len(store.runs) != 1 || len(store.finishRunCalls) != 0 || len(store.finishSessionCalls) != 0 {
-				t.Fatalf("terminal replay touched runs: runs=%d finishRun=%v finishSession=%v",
-					len(store.runs), store.finishRunCalls, store.finishSessionCalls)
+				t.Fatalf("terminal replay touched runs: runs=%d finishRun=%d finishSession=%d",
+					len(store.runs), len(store.finishRunCalls), len(store.finishSessionCalls))
 			}
 			if grant.Limits != domain.LimitsFor("LUOGU") || grant.PageDelaySeconds != domain.PluginPageDelaySeconds {
 				t.Fatalf("grant limits/delay = %+v/%d", grant.Limits, grant.PageDelaySeconds)
@@ -168,40 +157,29 @@ func TestPluginSyncReplayTerminalReturnsStatusWithoutToken(t *testing.T) {
 	}
 }
 
-// TestPluginSyncReplayExpiredActiveProjectsTerminated covers 过期但尚未被清理的 ACTIVE 会话：
-// 同 request_id 重放不得续期/轮换/插 RUN，对外按 TERMINATED 返回且 token 为空；行保持原样等清理。
+// TestPluginSyncReplayExpiredActiveProjectsTerminated: 过期 ACTIVE 会话同 request_id 重放
+// 按 TERMINATED 返回且无 token；行保持原样等清理。
 func TestPluginSyncReplayExpiredActiveProjectsTerminated(t *testing.T) {
 	store := newFakeSyncStore()
 	session := syncSession("old-token", 2)
 	session.ExpiresAt = syncNow.Add(-time.Second)
 	session.RequestIDHash = domain.HashSecret("request-expired-0001")
 	store.sessions[session.ID] = session
-	auth := &fakeSyncAuth{row: syncAuthorization()}
-	svc := newPluginSyncService(store, auth, &fakePageIngest{})
+	svc := newPluginSyncService(store, &fakeSyncAuth{row: syncAuthorization()}, &fakePageIngest{})
 	grant, err := svc.Create(context.Background(), app.CreatePluginSyncSessionInput{
 		Token: "device-token", Platform: "LUOGU", RequestID: "request-expired-0001", PerPage: 20, RemoteCount: 100,
 	})
 	if err != nil {
 		t.Fatalf("Create: %v", err)
 	}
-	if grant.Created || grant.Session.ID != session.ID {
-		t.Fatalf("grant = %+v, want replayed same session Created=false", grant)
+	if grant.Created || grant.Session.ID != session.ID || grant.Session.Status != domain.PluginSyncSessionTerminated || grant.Token != "" {
+		t.Fatalf("grant = %+v, want TERMINATED replay without token", grant)
 	}
-	if grant.Session.Status != domain.PluginSyncSessionTerminated {
-		t.Fatalf("expired ACTIVE exposed as %q, want TERMINATED", grant.Session.Status)
+	if store.tokenUpdateCalls != 0 || len(store.runs) != 0 {
+		t.Fatalf("token updates=%d runs=%d, want 0/0", store.tokenUpdateCalls, len(store.runs))
 	}
-	if grant.Token != "" {
-		t.Fatalf("expired replay leaked token %q, want empty", grant.Token)
-	}
-	if store.tokenUpdateCalls != 0 {
-		t.Fatalf("token update calls = %d, want 0 (expired replay must not renew)", store.tokenUpdateCalls)
-	}
-	if len(store.runs) != 0 {
-		t.Fatalf("runs = %d, want 0 (expired replay must not insert RUN)", len(store.runs))
-	}
-	stored := store.sessions[session.ID]
-	if stored.Status != domain.PluginSyncSessionActive || !stored.ExpiresAt.Equal(session.ExpiresAt) {
-		t.Fatalf("stored expired session mutated: %+v, want original ACTIVE row for sweep", stored)
+	if stored := store.sessions[session.ID]; stored.Status != domain.PluginSyncSessionActive || !stored.ExpiresAt.Equal(session.ExpiresAt) {
+		t.Fatalf("stored expired session mutated: %+v", stored)
 	}
 }
 
@@ -209,17 +187,12 @@ func TestPluginSyncCreateRejectsBusySession(t *testing.T) {
 	store := newFakeSyncStore()
 	store.sessions[syncSessionID] = syncSession("old-token", 1)
 	store.activeID = syncSessionID
-	auth := &fakeSyncAuth{row: syncAuthorization()}
-	svc := newPluginSyncService(store, auth, &fakePageIngest{})
-
+	svc := newPluginSyncService(store, &fakeSyncAuth{row: syncAuthorization()}, &fakePageIngest{})
 	_, err := svc.Create(context.Background(), app.CreatePluginSyncSessionInput{
 		Token: "device-token", Platform: "LUOGU", RequestID: "request-0002", PerPage: 20, RemoteCount: 100,
 	})
-	if !errors.Is(err, app.ErrPluginSyncSessionBusy) {
-		t.Fatalf("err = %v, want ErrPluginSyncSessionBusy", err)
-	}
-	if len(store.finishSessionCalls) != 0 || len(store.sessions) != 1 {
-		t.Fatalf("busy create changed state: sessions=%d finish=%v", len(store.sessions), store.finishSessionCalls)
+	if !errors.Is(err, app.ErrPluginSyncSessionBusy) || len(store.finishSessionCalls) != 0 || len(store.sessions) != 1 {
+		t.Fatalf("err=%v finish=%v sessions=%d, want busy with no state change", err, store.finishSessionCalls, len(store.sessions))
 	}
 }
 
@@ -234,26 +207,19 @@ func TestPluginSyncCreateReplacesAbandonedSession(t *testing.T) {
 		ID: syncStaleID, AuthorizationID: syncAuthID, UserID: syncUserID, Platform: "LUOGU",
 		Status: domain.PluginSyncRunRunning, RemoteCount: 50, FetchedCount: 10,
 	}
-	auth := &fakeSyncAuth{row: syncAuthorization()}
-	svc := newPluginSyncService(store, auth, &fakePageIngest{})
-
+	svc := newPluginSyncService(store, &fakeSyncAuth{row: syncAuthorization()}, &fakePageIngest{})
 	grant, err := svc.Create(context.Background(), app.CreatePluginSyncSessionInput{
 		Token: "device-token", Platform: "LUOGU", RequestID: "request-0003", PerPage: 20, RemoteCount: 100,
 	})
-	if err != nil {
-		t.Fatalf("Create: %v", err)
-	}
-	if !grant.Created {
-		t.Fatal("expected a new session after abandoning the stale one")
+	if err != nil || !grant.Created {
+		t.Fatalf("Create err=%v grant=%+v, want new created session", err, grant)
 	}
 	if store.sessions[syncStaleID].Status != domain.PluginSyncSessionTerminated {
 		t.Fatalf("stale status = %s, want TERMINATED", store.sessions[syncStaleID].Status)
 	}
-	if len(store.finishRunCalls) != 1 || store.finishRunCalls[0].Status != domain.PluginSyncRunTerminated {
-		t.Fatalf("finish runs = %+v, want one TERMINATED", store.finishRunCalls)
-	}
-	if store.finishRunCalls[0].CompletionReason == nil || *store.finishRunCalls[0].CompletionReason != "abandoned" {
-		t.Fatalf("abandoned reason = %v", store.finishRunCalls[0].CompletionReason)
+	if len(store.finishRunCalls) != 1 || store.finishRunCalls[0].Status != domain.PluginSyncRunTerminated ||
+		store.finishRunCalls[0].CompletionReason == nil || *store.finishRunCalls[0].CompletionReason != "abandoned" {
+		t.Fatalf("finish runs = %+v, want one TERMINATED/abandoned", store.finishRunCalls)
 	}
 }
 
@@ -269,11 +235,7 @@ func TestPluginSyncSubmitDuplicateDoesNotIngestOrAdvance(t *testing.T) {
 	}
 	ingest := &fakePageIngest{}
 	svc := newPluginSyncService(store, &fakeSyncAuth{row: syncAuthorization()}, ingest)
-
-	result, err := svc.SubmitPage(context.Background(), app.SubmitPluginSyncPageInput{
-		SessionID: session.ID, Token: "session-token", Page: 1, Records: records,
-		Digest: digest, HasNext: true,
-	})
+	result, err := svc.SubmitPage(context.Background(), submitInput(session.ID, "session-token", 1, records, digest))
 	if err != nil {
 		t.Fatalf("SubmitPage: %v", err)
 	}
@@ -298,28 +260,20 @@ func TestPluginSyncSubmitRestartIngestsUnderNewRestart(t *testing.T) {
 	}
 	ingest := &fakePageIngest{result: app.PluginSyncPageIngestResult{Accepted: 1}}
 	svc := newPluginSyncService(store, &fakeSyncAuth{row: syncAuthorization()}, ingest)
-
-	result, err := svc.SubmitPage(context.Background(), app.SubmitPluginSyncPageInput{
-		SessionID: session.ID, Token: "session-token", Page: 1, Records: records,
-		Digest: digest, HasNext: true,
-	})
+	result, err := svc.SubmitPage(context.Background(), submitInput(session.ID, "session-token", 1, records, digest))
 	if err != nil {
 		t.Fatalf("SubmitPage: %v", err)
 	}
 	if result.Duplicated || result.Accepted != 1 || result.NextExpectedPage != 1 {
 		t.Fatalf("result = %+v, want restart next=1 accepted=1", result)
 	}
-	if len(ingest.calls) != 1 {
-		t.Fatalf("ingest calls = %d, want 1", len(ingest.calls))
+	if _, ok := store.receipts[receiptKey(session.ID, 1, 1)]; !ok || len(ingest.calls) != 1 {
+		t.Fatalf("restart receipt/ingest missing: ingest=%d receipts=%v", len(ingest.calls), store.receipts)
 	}
-	if _, ok := store.receipts[receiptKey(session.ID, 1, 1)]; !ok {
-		t.Fatal("restart receipt (run=session, restart=1, page=1) was not written")
-	}
-	if store.sessions[session.ID].ExpectedPage != 1 {
-		t.Fatalf("expected page = %d, want 1", store.sessions[session.ID].ExpectedPage)
-	}
-	if len(store.runProgressCalls) != 1 || store.runProgressCalls[0].FetchedCount != 2 {
-		t.Fatalf("run progress = %+v, want fetched=2", store.runProgressCalls)
+	if store.sessions[session.ID].ExpectedPage != 1 || len(store.runProgressCalls) != 1 ||
+		store.runProgressCalls[0].FetchedCount != 2 {
+		t.Fatalf("progress = session %d / run %+v, want expected 1 and fetched 2",
+			store.sessions[session.ID].ExpectedPage, store.runProgressCalls)
 	}
 }
 
@@ -330,27 +284,18 @@ func TestPluginSyncSubmitCompletesOnRemoteCount(t *testing.T) {
 	store.sessions[session.ID] = session
 	store.runs[session.ID] = app.PluginSyncRun{ID: session.ID, Status: domain.PluginSyncRunRunning, RemoteCount: 1}
 	records := syncRecords()
-	digest := syncDigest(records)
 	ingest := &fakePageIngest{result: app.PluginSyncPageIngestResult{Accepted: 1}}
 	svc := newPluginSyncService(store, &fakeSyncAuth{row: syncAuthorization()}, ingest)
-
-	result, err := svc.SubmitPage(context.Background(), app.SubmitPluginSyncPageInput{
-		SessionID: session.ID, Token: "session-token", Page: 1, Records: records,
-		Digest: digest, HasNext: true,
-	})
+	result, err := svc.SubmitPage(context.Background(), submitInput(session.ID, "session-token", 1, records, syncDigest(records)))
 	if err != nil {
 		t.Fatalf("SubmitPage: %v", err)
 	}
-	if !result.Completed {
-		t.Fatalf("result = %+v, want completed", result)
-	}
-	if store.sessions[session.ID].Status != domain.PluginSyncSessionDone {
-		t.Fatalf("session status = %s, want DONE", store.sessions[session.ID].Status)
-	}
 	run := store.runs[session.ID]
-	if run.Status != domain.PluginSyncRunSucceeded || run.CompletionReason == nil ||
-		*run.CompletionReason != domain.PluginSyncCompletionRemoteCount {
-		t.Fatalf("run = %+v, want SUCCEEDED remote_count", run)
+	if !result.Completed || store.sessions[session.ID].Status != domain.PluginSyncSessionDone ||
+		run.Status != domain.PluginSyncRunSucceeded ||
+		run.CompletionReason == nil || *run.CompletionReason != domain.PluginSyncCompletionRemoteCount {
+		t.Fatalf("result=%+v session=%s run=%+v, want completed/DONE/SUCCEEDED remote_count",
+			result, store.sessions[session.ID].Status, run)
 	}
 }
 
@@ -360,23 +305,18 @@ func TestPluginSyncStatusDerivesLastErrorAndCounts(t *testing.T) {
 	session.Status = domain.PluginSyncSessionDone
 	store.sessions[session.ID] = session
 	reason := domain.PluginSyncTerminationPageLimit
-	store.runs[session.ID] = app.PluginSyncRun{
-		ID: session.ID, Status: domain.PluginSyncRunTerminated, CompletionReason: &reason,
-	}
+	store.runs[session.ID] = app.PluginSyncRun{ID: session.ID, Status: domain.PluginSyncRunTerminated, CompletionReason: &reason}
 	store.receipts[receiptKey(session.ID, 0, 1)] = app.PluginSyncPageReceipt{
 		RunID: session.ID, Restart: 0, Page: 1, Digest: "d1", RecordsCount: 3,
 	}
 	svc := newPluginSyncService(store, &fakeSyncAuth{row: syncAuthorization()}, &fakePageIngest{})
-
 	status, err := svc.GetStatus(context.Background(), session.ID, "session-token")
 	if err != nil {
 		t.Fatalf("GetStatus: %v", err)
 	}
-	if !status.Completed || status.PagesReceived != 1 || status.RecordsReceived != 3 {
-		t.Fatalf("status = %+v, want completed with 1 page / 3 records", status)
-	}
-	if status.LastError == nil || *status.LastError != domain.PluginSyncTerminationPageLimit {
-		t.Fatalf("last_error = %v, want page_limit", status.LastError)
+	if !status.Completed || status.PagesReceived != 1 || status.RecordsReceived != 3 ||
+		status.LastError == nil || *status.LastError != domain.PluginSyncTerminationPageLimit {
+		t.Fatalf("status = %+v, want completed 1 page / 3 records / page_limit", status)
 	}
 }
 
@@ -387,20 +327,10 @@ func TestPluginSyncSubmitRejectsPageOrderAndIdMismatch(t *testing.T) {
 	store.runs[session.ID] = app.PluginSyncRun{ID: session.ID, Status: domain.PluginSyncRunRunning, RemoteCount: 100}
 	svc := newPluginSyncService(store, &fakeSyncAuth{row: syncAuthorization()}, &fakePageIngest{})
 	records := syncRecords()
-
-	_, err := svc.SubmitPage(context.Background(), app.SubmitPluginSyncPageInput{
-		SessionID: session.ID, Token: "session-token", Page: 5, Records: records,
-		Digest: syncDigest(records), HasNext: true,
-	})
-	if !errors.Is(err, app.ErrPluginSyncPageOrder) {
+	if _, err := svc.SubmitPage(context.Background(), submitInput(session.ID, "session-token", 5, records, syncDigest(records))); !errors.Is(err, app.ErrPluginSyncPageOrder) {
 		t.Fatalf("page-order err = %v, want ErrPluginSyncPageOrder", err)
 	}
-
-	_, err = svc.SubmitPage(context.Background(), app.SubmitPluginSyncPageInput{
-		SessionID: "00000000-0000-0000-0000-0000000000ff", Token: "session-token", Page: 1,
-		Records: records, Digest: syncDigest(records), HasNext: true,
-	})
-	if !errors.Is(err, app.ErrPluginSyncSessionNotFound) {
+	if _, err := svc.SubmitPage(context.Background(), submitInput("00000000-0000-0000-0000-0000000000ff", "session-token", 1, records, syncDigest(records))); !errors.Is(err, app.ErrPluginSyncSessionNotFound) {
 		t.Fatalf("id-mismatch err = %v, want ErrPluginSyncSessionNotFound", err)
 	}
 }

@@ -1,6 +1,6 @@
 package app_test
 
-// 独立验证（t34）：B 包 IAM 用例编排（用户名自助修改 + 名单姓名投影），
+// IAM 用例编排（用户名自助修改 + 名单姓名投影）。
 // 期望来自 《用户与登录》 与 ADR-024/025；用 fake 端口，不碰 DB/HTTP。
 
 import (
@@ -13,9 +13,8 @@ import (
 
 	"jufe-algo/internal/iam/app"
 	"jufe-algo/internal/iam/internal/domain"
-	"jufe-algo/internal/platform/audit"
 	"jufe-algo/internal/platform/problem"
-	"jufe-algo/internal/platform/tx"
+	"jufe-algo/test/testutil"
 )
 
 type qabUsers struct {
@@ -68,17 +67,7 @@ func (f qabTx) WithTx(ctx context.Context, fn func(context.Context) error) error
 	return fn(ctx)
 }
 
-func (f qabTx) AfterCommit(context.Context, tx.Hook) error { return nil }
-
-type qabAudit struct {
-	entries []audit.Entry
-	err     error
-}
-
-func (a *qabAudit) Write(_ context.Context, entry audit.Entry) error {
-	a.entries = append(a.entries, entry)
-	return a.err
-}
+type qabAudit = testutil.RecordingAuditWriter
 
 func qabLogger() *slog.Logger { return slog.New(slog.NewTextHandler(io.Discard, nil)) }
 
@@ -101,9 +90,9 @@ func TestQABUpdateUsernameSuccessAndAudit(t *testing.T) {
 	if got.Username != "NewName" || writer.username != "NewName" || writer.calls != 1 {
 		t.Fatalf("updated=%+v writer=%+v calls=%d", got, writer, writer.calls)
 	}
-	if len(audit.entries) != 1 || audit.entries[0].Action != "iam.username.update" ||
-		audit.entries[0].TargetType != "user" || audit.entries[0].TargetID != "u1" {
-		t.Fatalf("audit entries = %+v, want one iam.username.update for user u1", audit.entries)
+	if len(audit.Entries()) != 1 || audit.Entries()[0].Action != "iam.username.update" ||
+		audit.Entries()[0].TargetType != "user" || audit.Entries()[0].TargetID != "u1" {
+		t.Fatalf("audit entries = %+v, want one iam.username.update for user u1", audit.Entries())
 	}
 }
 
@@ -124,8 +113,8 @@ func TestQABUpdateUsernameRejectsInvalidInput(t *testing.T) {
 		if writer.calls != 0 {
 			t.Errorf("username %q reached the writer", raw)
 		}
-		if len(audit.entries) != 0 {
-			t.Errorf("username %q wrote audit entries: %+v", raw, audit.entries)
+		if len(audit.Entries()) != 0 {
+			t.Errorf("username %q wrote audit entries: %+v", raw, audit.Entries())
 		}
 	}
 }
@@ -137,8 +126,8 @@ func TestQABUpdateUsernameConflictAndTxFailure(t *testing.T) {
 	if _, err := svc.UpdateUsername(context.Background(), "u1", "taken"); !errors.Is(err, domain.ErrUsernameTaken) {
 		t.Fatalf("conflict err = %v, want ErrUsernameTaken", err)
 	}
-	if len(audit.entries) != 0 {
-		t.Fatalf("conflict wrote audit: %+v", audit.entries)
+	if len(audit.Entries()) != 0 {
+		t.Fatalf("conflict wrote audit: %+v", audit.Entries())
 	}
 
 	boom := errors.New("tx down")
@@ -148,8 +137,8 @@ func TestQABUpdateUsernameConflictAndTxFailure(t *testing.T) {
 	if _, err := svc.UpdateUsername(context.Background(), "u1", "newname"); !errors.Is(err, boom) {
 		t.Fatalf("tx failure err = %v, want the tx error", err)
 	}
-	if writer.calls != 0 || len(audit.entries) != 0 {
-		t.Fatalf("tx failure must not write: writer=%d audit=%+v", writer.calls, audit.entries)
+	if writer.calls != 0 || len(audit.Entries()) != 0 {
+		t.Fatalf("tx failure must not write: writer=%d audit=%+v", writer.calls, audit.Entries())
 	}
 }
 

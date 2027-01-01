@@ -1,12 +1,12 @@
 package app_test
 
-// t19: the roster keyword is matched literally.
+// The roster keyword is matched literally.
 //
-// The list query used to concatenate the keyword straight into LIKE, so an ADMIN
-// typing "%" matched every roster row. postRosterClear is destructive (DELETE_ROWS
-// deletes the matched rows), which is why this must be pinned end-to-end against
-// real PostgreSQL: the Go-side escaping and the SQL ESCAPE '\' only prove their
-// worth together (《班级与名单》).
+// The list query must bind the keyword as a parameter instead of concatenating it
+// into LIKE: an ADMIN typing "%" would otherwise match every roster row. postRosterClear
+// is destructive (DELETE_ROWS deletes the matched rows), which is why this must be
+// pinned end-to-end against real PostgreSQL: the Go-side escaping and the SQL
+// ESCAPE '\' only prove their worth together (《班级与名单》).
 //
 // Skipped when JUFE_TEST_POSTGRES_DSN is unset (PR tier has no database).
 

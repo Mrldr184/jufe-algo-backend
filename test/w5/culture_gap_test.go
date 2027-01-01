@@ -1,12 +1,13 @@
 package w5_test
 
-// CUL 补测（W7-02，矩阵 G-08/G-09/G-22/G-37）：荣誉墙 PATCH/DELETE 与审计、
+// CUL 边界：荣誉墙 PATCH/DELETE 与审计、
 // 荣誉墙/图片资产列表、公开文章排序、PATCH 清空语义。
 // 全部从 《文化与公告》、《数据长什么样》 与 private.yaml 推导；不复用实现者自测结论。
 
 import (
 	"context"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 )
@@ -236,29 +237,9 @@ func TestCultureHonorListOrderG09(t *testing.T) {
 	requireProblem(t, s.get(t, "/api/culture/honors", ""), http.StatusUnauthorized, "UNAUTHENTICATED")
 
 	// 游标分页：limit=2 遍历，拼接结果必须等于完整顺序且无重复。
-	collected := make([]string, 0, len(want))
-	path := "/api/culture/honors?limit=2"
-	for pageNo := 0; pageNo < 5; pageNo++ {
-		resp := s.get(t, path, reader)
-		requireStatus(t, resp, http.StatusOK)
-		body := decodeMap(t, resp)
-		pageItems, _ := body["items"].([]any)
-		for _, item := range pageItems {
-			collected = append(collected, item.(map[string]any)["id"].(string))
-		}
-		next, _ := body["next"].(string)
-		if next == "" {
-			break
-		}
-		path = next
-	}
-	if len(collected) != len(want) {
-		t.Fatalf("paged honors = %d rows, want %d: %v", len(collected), len(want), collected)
-	}
-	for i := range want {
-		if collected[i] != want[i] {
-			t.Fatalf("paged order[%d] = %s, want %s (%v)", i, collected[i], want[i], collected)
-		}
+	collected := s.collectPageIDs(t, "/api/culture/honors?limit=2", reader, 5)
+	if !slices.Equal(collected, want) {
+		t.Fatalf("paged honors = %v, want %v", collected, want)
 	}
 }
 
@@ -313,22 +294,7 @@ func TestCultureAssetListOwnOnlyG09(t *testing.T) {
 
 	// limit 边界 + 游标分页恰好覆盖两条。
 	requireProblem(t, s.get(t, "/api/culture/assets?limit=0", owner), http.StatusBadRequest, "INVALID_ARGUMENT")
-	paged := make([]string, 0, 2)
-	path := "/api/culture/assets?limit=1"
-	for pageNo := 0; pageNo < 4; pageNo++ {
-		resp := s.get(t, path, owner)
-		requireStatus(t, resp, http.StatusOK)
-		body := decodeMap(t, resp)
-		pageItems, _ := body["items"].([]any)
-		for _, item := range pageItems {
-			paged = append(paged, item.(map[string]any)["id"].(string))
-		}
-		next, _ := body["next"].(string)
-		if next == "" {
-			break
-		}
-		path = next
-	}
+	paged := s.collectPageIDs(t, "/api/culture/assets?limit=1", owner, 4)
 	if len(paged) != 2 {
 		t.Fatalf("paged assets = %v, want exactly 2", paged)
 	}
@@ -444,10 +410,9 @@ func TestCultureArticleListOrderG22(t *testing.T) {
 
 	resp := s.get(t, "/api/culture/articles?limit=100", reader)
 	requireStatus(t, resp, http.StatusOK)
-	body := decodeMap(t, resp)
-	items, _ := body["items"].([]any)
+	items, _ := decodeMap(t, resp)["items"].([]any)
 	if len(items) != len(want) {
-		t.Fatalf("article items = %d, want %d: %v", len(items), len(want), body["items"])
+		t.Fatalf("article items = %d, want %d: %v", len(items), len(want), items)
 	}
 	for i, item := range items {
 		if got := item.(map[string]any)["id"]; got != want[i] {

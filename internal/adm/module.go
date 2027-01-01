@@ -7,7 +7,12 @@ package adm
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"log/slog"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 
 	admapp "jufe-algo/internal/adm/app"
 	admhttp "jufe-algo/internal/adm/internal/http"
@@ -15,14 +20,10 @@ import (
 	admrepo "jufe-algo/internal/adm/internal/repo/db"
 	"jufe-algo/internal/platform/audit"
 	"jufe-algo/internal/platform/clock"
+	"jufe-algo/internal/platform/configreader"
 	"jufe-algo/internal/platform/db"
+	"jufe-algo/internal/platform/ids"
 )
-
-// SessionReader is the narrow session seam (platform/session.Manager satisfies
-// it). Declared here so cmd/server does not import internal/adm/internal/http.
-type SessionReader interface {
-	UserID(ctx context.Context) string
-}
 
 // Deps are the collaborators cmd/server injects.
 type Deps struct {
@@ -31,15 +32,14 @@ type Deps struct {
 	// Clock drives cursor expiry and is the time seam for tests.
 	Clock clock.Clock
 	// IDs mints operation_logs UUIDv7 ids (platform/ids in production).
-	IDs admapp.IDGenerator
+	IDs ids.Source
 	// Audit is the writer config updates use; nil falls back to the module's
 	// own writer (tests) so a forgotten injection cannot silently drop audits.
 	Audit audit.Writer
-	// Sessions identifies the current user (required: authorization and audit
-	// attribution must never fall back to a forged/anonymous actor).
-	Sessions SessionReader
-	// Identities resolves the session user to role + display-name snapshot
-	// (implemented by IAM's Reader). nil degrades to 503, never to a forged role.
+	// Identities resolves user ids to role + display-name snapshots for list
+	// rendering (implemented by IAM's Reader). nil degrades to 503, never to a
+	// forged identity. The request's own operator is not looked up here: the
+	// platform router puts the resolved principal in the request context.
 	Identities admapp.UserReader
 	// Health collects the system health snapshot for GET /api/admin/system/health.
 	// cmd/server adapts httpapi.Snapshot onto it, so /healthz and the ADMIN endpoint
@@ -78,9 +78,6 @@ func New(deps Deps) *Module {
 	if deps.Database == nil {
 		panic("adm: Deps.Database is required")
 	}
-	if deps.Sessions == nil {
-		panic("adm: Deps.Sessions is required (real principal resolution for the ADMIN gate)")
-	}
 	logger := deps.Logger
 	if logger == nil {
 		logger = slog.Default()
@@ -105,9 +102,36 @@ func New(deps Deps) *Module {
 		Logs:    logs,
 		Configs: configs,
 		Reports: reports,
-		Private: admhttp.NewPrivateHandler(logs, configs, deps.Identities, deps.Sessions,
-			deps.Clock, deps.Health, reports),
-		Writer: writer,
-		Reader: NewConfigReader(deps.Database.Pool()),
+		Private: admhttp.NewPrivateHandler(logs, configs, deps.Clock, deps.Health, reports),
+		Writer:  writer,
+		Reader:  NewConfigReader(deps.Database.Pool()),
 	}
+}
+
+// ConfigReader implements configreader.Reader on top of ops.system_configs.
+type ConfigReader struct {
+	pool *pgxpool.Pool
+}
+
+// NewConfigReader builds the ADM config reader.
+func NewConfigReader(pool *pgxpool.Pool) *ConfigReader {
+	return &ConfigReader{pool: pool}
+}
+
+var _ configreader.Reader = (*ConfigReader)(nil)
+
+// Get returns the raw jsonb value for key, or configreader.ErrNotFound.
+func (r *ConfigReader) Get(ctx context.Context, key string) (json.RawMessage, error) {
+	if r == nil || r.pool == nil {
+		return nil, errors.New("config reader: nil pool")
+	}
+	q := admrepo.New(r.pool)
+	row, err := q.GetSystemConfig(ctx, key)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return nil, configreader.ErrNotFound
+	}
+	if err != nil {
+		return nil, err
+	}
+	return row.Value, nil
 }

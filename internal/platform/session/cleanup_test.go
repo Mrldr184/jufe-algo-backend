@@ -20,9 +20,9 @@ import (
 
 // sweepQuerier counts the cleanup DELETEs a cleanup loop issues.
 type sweepQuerier struct {
-	mu     sync.Mutex
-	sqls   []string
-	tag    pgconn.CommandTag
+	mu   sync.Mutex
+	sqls []string
+	tag  pgconn.CommandTag
 }
 
 func (q *sweepQuerier) Exec(_ context.Context, sql string, _ ...any) (pgconn.CommandTag, error) {

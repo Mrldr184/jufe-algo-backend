@@ -1,4 +1,4 @@
-// Class rules (W2-09): type/name validation, uniqueness shape and the
+// Class rules: type/name validation, uniqueness shape and the
 // archive/restore/merge invariants from 《班级与名单》
 
 package domain

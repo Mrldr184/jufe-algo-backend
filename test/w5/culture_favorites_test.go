@@ -1,6 +1,6 @@
 package w5_test
 
-// R35 / 《页面与路由》 P12：GET /api/culture/articles?favorited=me 的收藏列表。
+// 《页面与路由》 P12：GET /api/culture/articles?favorited=me 的收藏列表。
 //
 // 受测形状（private.yaml#getCultureArticles + 《文化与公告》）：
 //   · favorited=me 只回**当前用户**已收藏的**已发布**文章；
@@ -11,44 +11,10 @@ package w5_test
 import (
 	"context"
 	"net/http"
+	"slices"
 	"strings"
 	"testing"
 )
-
-// favoriteListIDs projects one list page onto its article ids.
-func favoriteListIDs(page map[string]any) []string {
-	items, _ := page["items"].([]any)
-	ids := make([]string, 0, len(items))
-	for _, item := range items {
-		row, _ := item.(map[string]any)
-		id, _ := row["id"].(string)
-		ids = append(ids, id)
-	}
-	return ids
-}
-
-// sameIDOrder compares two id slices in order.
-func sameIDOrder(got, want []string) bool {
-	if len(got) != len(want) {
-		return false
-	}
-	for i := range want {
-		if got[i] != want[i] {
-			return false
-		}
-	}
-	return true
-}
-
-// hasID reports whether ids contains one id.
-func hasID(ids []string, want string) bool {
-	for _, id := range ids {
-		if id == want {
-			return true
-		}
-	}
-	return false
-}
 
 // TestCultureFavoriteListR35 covers the favorites list introduced for 《页面与路由》 P12.
 func TestCultureFavoriteListR35(t *testing.T) {
@@ -80,63 +46,50 @@ func TestCultureFavoriteListR35(t *testing.T) {
 
 	// 1) 只回本人收藏，且排序仍是 pinned/published_at 倒序。
 	alicePage := decodeMap(t, s.get(t, "/api/culture/articles?favorited=me", alice))
-	if got := favoriteListIDs(alicePage); !sameIDOrder(got, []string{id3, id2, id1}) {
+	if got := pageIDs(alicePage); !slices.Equal(got, []string{id3, id2, id1}) {
 		t.Fatalf("alice favorites = %v, want [%s %s %s] (published desc, not favorite time: %v)",
 			got, id3, id2, id1, alicePage)
 	}
 	// 他人收藏不出现：bob 只收藏了 id1。
-	if got := favoriteListIDs(decodeMap(t, s.get(t, "/api/culture/articles?favorited=me", bob))); !sameIDOrder(got, []string{id1}) {
+	if got := pageIDs(decodeMap(t, s.get(t, "/api/culture/articles?favorited=me", bob))); !slices.Equal(got, []string{id1}) {
 		t.Fatalf("bob favorites = %v, want [%s] only", got, id1)
 	}
 	// 没有收藏 → 空列表（不是 404，也不退化成全量）。
-	if got := favoriteListIDs(decodeMap(t, s.get(t, "/api/culture/articles?favorited=me", carol))); len(got) != 0 {
+	if got := pageIDs(decodeMap(t, s.get(t, "/api/culture/articles?favorited=me", carol))); len(got) != 0 {
 		t.Fatalf("carol favorites = %v, want none", got)
 	}
 	// 同一批用户在无过滤列表里看到全量三篇（说明差异只来自 favorited）。
-	if got := favoriteListIDs(decodeMap(t, s.get(t, "/api/culture/articles?limit=100", carol))); !sameIDOrder(got, []string{id3, id2, id1}) {
+	if got := pageIDs(decodeMap(t, s.get(t, "/api/culture/articles?limit=100", carol))); !slices.Equal(got, []string{id3, id2, id1}) {
 		t.Fatalf("unfiltered list = %v, want [%s %s %s]", got, id3, id2, id1)
 	}
 
 	// 2) 翻页：limit=2 走 next，第二页仍需 favorited=me，且无重复/遗漏。
-	collected := make([]string, 0, 3)
-	path := "/api/culture/articles?favorited=me&limit=2"
-	nextLink := ""
-	for page := 0; page < 5; page++ {
-		resp := s.get(t, path, alice)
-		requireStatus(t, resp, http.StatusOK)
-		body := decodeMap(t, resp)
-		collected = append(collected, favoriteListIDs(body)...)
-		next, _ := body["next"].(string)
-		if next == "" {
-			break
-		}
-		nextLink = next
-		path = next
-	}
-	if !sameIDOrder(collected, []string{id3, id2, id1}) {
+	collected := s.collectPageIDs(t, "/api/culture/articles?favorited=me&limit=2", alice, 5)
+	if !slices.Equal(collected, []string{id3, id2, id1}) {
 		t.Fatalf("paged favorites = %v, want [%s %s %s] with no duplicates", collected, id3, id2, id1)
 	}
+	page1 := decodeMap(t, s.get(t, "/api/culture/articles?favorited=me&limit=2", alice))
+	nextLink, _ := page1["next"].(string)
 	if !strings.Contains(nextLink, "favorited=me") {
 		t.Fatalf("next link = %q, want it to carry favorited=me", nextLink)
 	}
-	page1 := decodeMap(t, s.get(t, "/api/culture/articles?favorited=me&limit=2", alice))
 	for _, linkName := range []string{"self", "first"} {
 		link, _ := page1[linkName].(string)
 		if !strings.Contains(link, "favorited=me") {
 			t.Fatalf("%s link = %q, want it to carry favorited=me", linkName, link)
 		}
 	}
-	if next, _ := page1["next"].(string); next == "" {
+	if nextLink == "" {
 		t.Fatal("two-row first page of a three-row favorite set must advertise next")
 	}
 
 	// 3) 硬删除带走收藏行：culture.favorites 由 FK ON DELETE CASCADE 清掉，列表自然不再返回。
 	requireStatus(t, deleteCultureArticle(t, s, teacher, id2, "收藏二"), http.StatusNoContent)
-	afterDelete := favoriteListIDs(decodeMap(t, s.get(t, "/api/culture/articles?favorited=me&limit=100", alice)))
-	if hasID(afterDelete, id2) {
+	afterDelete := pageIDs(decodeMap(t, s.get(t, "/api/culture/articles?favorited=me&limit=100", alice)))
+	if slices.Contains(afterDelete, id2) {
 		t.Fatalf("favorites list leaked deleted article %s: %v", id2, afterDelete)
 	}
-	if !sameIDOrder(afterDelete, []string{id3, id1}) {
+	if !slices.Equal(afterDelete, []string{id3, id1}) {
 		t.Fatalf("favorites after delete = %v, want [%s %s]", afterDelete, id3, id1)
 	}
 	if rows := s.countRows(t, `SELECT count(*) FROM culture.favorites WHERE article_id = $1 AND user_id = $2`, id2, alice); rows != 0 {
@@ -151,7 +104,7 @@ func TestCultureFavoriteListR35(t *testing.T) {
 		pendingID, alice); err != nil {
 		t.Fatalf("insert pending favorite: %v", err)
 	}
-	if ids := favoriteListIDs(decodeMap(t, s.get(t, "/api/culture/articles?favorited=me&limit=100", alice))); hasID(ids, pendingID) {
+	if ids := pageIDs(decodeMap(t, s.get(t, "/api/culture/articles?favorited=me&limit=100", alice))); slices.Contains(ids, pendingID) {
 		t.Fatalf("favorites list leaked PENDING article %s: %v", pendingID, ids)
 	}
 

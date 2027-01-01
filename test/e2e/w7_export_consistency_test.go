@@ -2,7 +2,7 @@
 
 package e2e_test
 
-// G-25（P2，矩阵 A4/C61）：统计与导出 CSV 的跨面一致性（同一用户 / 同一时间窗）。
+// 统计与导出 CSV 的跨面一致性（同一用户 / 同一时间窗）。
 //
 // 规范来源：《统计怎么算》（已解决题数/AC 次数/提交次数定义）、《导出》/6（CSV 只来自
 // 真实提交流水、半开区间 [from_at,to_at)）、private.yaml#postExportJob options、《统计怎么算》。

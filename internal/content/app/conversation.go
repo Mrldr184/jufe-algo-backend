@@ -7,6 +7,7 @@ import (
 	"github.com/google/uuid"
 
 	"jufe-algo/internal/content/internal/domain"
+	"jufe-algo/internal/platform/authz"
 )
 
 // ConversationSummary is a conversation-list row from the caller's viewpoint.
@@ -45,7 +46,11 @@ type MessagePage struct {
 }
 
 // ListConversations returns the caller's conversations, newest activity first.
-func (s *Service) ListConversations(ctx context.Context, userID uuid.UUID, before *ConversationCursor, limit int) (ConversationPage, error) {
+func (s *Service) ListConversations(ctx context.Context, actor authz.Principal, before *ConversationCursor, limit int) (ConversationPage, error) {
+	userID, err := actor.UserUUID()
+	if err != nil {
+		return ConversationPage{}, err
+	}
 	rows, err := s.conversations.ListByUser(ctx, userID, before, limit+1)
 	if err != nil {
 		return ConversationPage{}, err
@@ -90,21 +95,25 @@ func (s *Service) ListConversations(ctx context.Context, userID uuid.UUID, befor
 }
 
 // OpenConversation is the get-or-create pair use case (《文化与公告》 #2).
-func (s *Service) OpenConversation(ctx context.Context, actor Actor, peerID uuid.UUID) (OpenConversationResult, error) {
-	if err := domain.ValidatePeer(actor.ID, peerID); err != nil {
+func (s *Service) OpenConversation(ctx context.Context, actor authz.Principal, peerID uuid.UUID) (OpenConversationResult, error) {
+	callerID, err := actor.UserUUID()
+	if err != nil {
+		return OpenConversationResult{}, err
+	}
+	if err := domain.ValidatePeer(callerID, peerID); err != nil {
 		return OpenConversationResult{}, err
 	}
 	peer, err := s.validatePeer(ctx, peerID)
 	if err != nil {
 		return OpenConversationResult{}, err
 	}
-	userA, userB := domain.NormalizePair(actor.ID, peerID)
+	userA, userB := domain.NormalizePair(callerID, peerID)
 	existing, found, err := s.conversations.GetByPair(ctx, userA, userB)
 	if err != nil {
 		return OpenConversationResult{}, err
 	}
 	if found {
-		summary, err := s.buildSummary(ctx, existing, peerID, peer.Name, actor.ID)
+		summary, err := s.buildSummary(ctx, existing, peerID, peer.Name, callerID)
 		return OpenConversationResult{Summary: summary}, err
 	}
 	id, err := s.ids.New()
@@ -115,7 +124,7 @@ func (s *Service) OpenConversation(ctx context.Context, actor Actor, peerID uuid
 	if err != nil {
 		return OpenConversationResult{}, err
 	}
-	summary, err := s.buildSummary(ctx, conv, peerID, peer.Name, actor.ID)
+	summary, err := s.buildSummary(ctx, conv, peerID, peer.Name, callerID)
 	if err != nil {
 		return OpenConversationResult{}, err
 	}
@@ -147,8 +156,12 @@ func (s *Service) buildSummary(ctx context.Context, conv domain.Conversation,
 }
 
 // ListMessages returns one conversation's messages; outsiders get 404.
-func (s *Service) ListMessages(ctx context.Context, userID, conversationID uuid.UUID,
+func (s *Service) ListMessages(ctx context.Context, actor authz.Principal, conversationID uuid.UUID,
 	before *MessageCursor, limit int) (MessagePage, error) {
+	userID, err := actor.UserUUID()
+	if err != nil {
+		return MessagePage{}, err
+	}
 	conv, err := s.conversations.Get(ctx, conversationID)
 	if err != nil {
 		return MessagePage{}, err
@@ -170,7 +183,11 @@ func (s *Service) ListMessages(ctx context.Context, userID, conversationID uuid.
 }
 
 // SendMessage stores one message and advances last_message_at in one tx.
-func (s *Service) SendMessage(ctx context.Context, actor Actor, conversationID uuid.UUID, rawBody string) (domain.Message, error) {
+func (s *Service) SendMessage(ctx context.Context, actor authz.Principal, conversationID uuid.UUID, rawBody string) (domain.Message, error) {
+	callerID, err := actor.UserUUID()
+	if err != nil {
+		return domain.Message{}, err
+	}
 	body, err := domain.ValidateMessageBody(rawBody)
 	if err != nil {
 		return domain.Message{}, err
@@ -181,7 +198,7 @@ func (s *Service) SendMessage(ctx context.Context, actor Actor, conversationID u
 		if err != nil {
 			return err
 		}
-		receiver, ok := conv.PeerOf(actor.ID)
+		receiver, ok := conv.PeerOf(callerID)
 		if !ok {
 			return domain.NotFound("会话不存在。")
 		}
@@ -190,7 +207,7 @@ func (s *Service) SendMessage(ctx context.Context, actor Actor, conversationID u
 			return err
 		}
 		if sent, err = s.messages.Create(txCtx, domain.Message{
-			ID: id, ConversationID: conv.ID, SenderID: actor.ID, ReceiverID: receiver, Body: body,
+			ID: id, ConversationID: conv.ID, SenderID: callerID, ReceiverID: receiver, Body: body,
 		}); err != nil {
 			return err
 		}
@@ -204,9 +221,13 @@ func (s *Service) SendMessage(ctx context.Context, actor Actor, conversationID u
 
 // MarkConversationRead marks every unread message I received; repeat calls are
 // idempotent (read = 0).
-func (s *Service) MarkConversationRead(ctx context.Context, userID, conversationID uuid.UUID) (ConversationReceipt, error) {
+func (s *Service) MarkConversationRead(ctx context.Context, actor authz.Principal, conversationID uuid.UUID) (ConversationReceipt, error) {
+	userID, err := actor.UserUUID()
+	if err != nil {
+		return ConversationReceipt{}, err
+	}
 	var receipt ConversationReceipt
-	err := s.tx.WithTx(ctx, func(txCtx context.Context) error {
+	err = s.tx.WithTx(ctx, func(txCtx context.Context) error {
 		conv, err := s.conversations.GetForUpdate(txCtx, conversationID)
 		if err != nil {
 			return err

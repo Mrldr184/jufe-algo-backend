@@ -2,19 +2,24 @@ package app
 
 import (
 	"context"
+	"encoding/json"
 
+	"github.com/google/uuid"
+
+	"jufe-algo/internal/platform/audit"
 	"jufe-algo/internal/platform/authz"
+	"jufe-algo/internal/platform/problem"
 	"jufe-algo/internal/team/internal/domain"
 )
 
 // KickMember removes one non-leader member (leader/admin only).
-func (s *Service) KickMember(ctx context.Context, actor Actor, teamID, userID string) error {
+func (s *Service) KickMember(ctx context.Context, actor authz.Principal, teamID, userID string) error {
 	err := s.tx.WithTx(ctx, func(txCtx context.Context) error {
 		team, err := s.teams.Lock(txCtx, teamID)
 		if err != nil {
 			return err
 		}
-		if err := authz.Authorize(actor.Principal, authz.TeamReview, authz.Attrs{LeaderID: team.LeaderID}); err != nil {
+		if err := authz.Authorize(actor, authz.TeamReview, authz.Attrs{LeaderID: team.LeaderID}); err != nil {
 			return err
 		}
 		if err := domain.CheckTeamActive(team); err != nil {
@@ -43,9 +48,9 @@ func (s *Service) KickMember(ctx context.Context, actor Actor, teamID, userID st
 		return err
 	}
 	// Both the leader and the administrator path change another user's state, so
-	// both must leave a row. Administrator rows keep admin.team.* (W5-07 ruling).
+	// both must leave a row. Administrator rows keep admin.team.*.
 	action := "team.member.remove"
-	if actor.Principal.Role == authz.RoleAdmin {
+	if actor.Role == authz.RoleAdmin {
 		action = "admin.team.member.remove"
 	}
 	s.auditWrite(ctx, actor, action, "team", teamID, map[string]any{"teamId": teamID, "userId": userID})
@@ -54,8 +59,8 @@ func (s *Service) KickMember(ctx context.Context, actor Actor, teamID, userID st
 
 // Leave removes the caller from the addressed team; a leader must transfer
 // first (《团队》 #3).
-func (s *Service) Leave(ctx context.Context, actor Actor, teamID string) error {
-	member, found, err := s.members.GetByUser(ctx, actor.Principal.UserID)
+func (s *Service) Leave(ctx context.Context, actor authz.Principal, teamID string) error {
+	member, found, err := s.members.GetByUser(ctx, actor.UserID)
 	if err != nil {
 		return err
 	}
@@ -66,7 +71,7 @@ func (s *Service) Leave(ctx context.Context, actor Actor, teamID string) error {
 		if _, err := s.teams.Lock(txCtx, member.TeamID); err != nil {
 			return err
 		}
-		current, found, err := s.members.Get(txCtx, member.TeamID, actor.Principal.UserID)
+		current, found, err := s.members.Get(txCtx, member.TeamID, actor.UserID)
 		if err != nil {
 			return err
 		}
@@ -82,14 +87,14 @@ func (s *Service) Leave(ctx context.Context, actor Actor, teamID string) error {
 }
 
 // TransferOwnership repoints teams.leader_id and both member roles atomically.
-func (s *Service) TransferOwnership(ctx context.Context, actor Actor, teamID, targetUserID string) (domain.Team, error) {
+func (s *Service) TransferOwnership(ctx context.Context, actor authz.Principal, teamID, targetUserID string) (domain.Team, error) {
 	var out domain.Team
 	err := s.tx.WithTx(ctx, func(txCtx context.Context) error {
 		team, err := s.teams.Lock(txCtx, teamID)
 		if err != nil {
 			return err
 		}
-		if err := authz.Authorize(actor.Principal, authz.TeamReview, authz.Attrs{LeaderID: team.LeaderID}); err != nil {
+		if err := authz.Authorize(actor, authz.TeamReview, authz.Attrs{LeaderID: team.LeaderID}); err != nil {
 			return err
 		}
 		if err := domain.CheckTeamActive(team); err != nil {
@@ -107,7 +112,7 @@ func (s *Service) TransferOwnership(ctx context.Context, actor Actor, teamID, ta
 			}
 			return domain.Unprocessable("转让目标必须是本队成员。")
 		}
-		if err := domain.CheckTransferTarget(actor.Principal.UserID, target); err != nil {
+		if err := domain.CheckTransferTarget(actor.UserID, target); err != nil {
 			return err
 		}
 		if err := domain.CheckAlreadyLeader(target); err != nil {
@@ -128,7 +133,7 @@ func (s *Service) TransferOwnership(ctx context.Context, actor Actor, teamID, ta
 		return domain.Team{}, err
 	}
 	action := "team.owner.transfer"
-	if actor.Principal.Role == authz.RoleAdmin {
+	if actor.Role == authz.RoleAdmin {
 		action = "admin.team.owner.transfer"
 	}
 	s.auditWrite(ctx, actor, action, "team", out.ID, map[string]any{"teamId": out.ID, "leaderId": targetUserID})
@@ -137,7 +142,7 @@ func (s *Service) TransferOwnership(ctx context.Context, actor Actor, teamID, ta
 
 // Disband deletes members, cancels pending applications and flips the status
 // in one transaction after the confirmName check (《团队》 #3).
-func (s *Service) Disband(ctx context.Context, actor Actor, teamID, confirmName string) (domain.Team, error) {
+func (s *Service) Disband(ctx context.Context, actor authz.Principal, teamID, confirmName string) (domain.Team, error) {
 	var out domain.Team
 	var memberCount int64
 	err := s.tx.WithTx(ctx, func(txCtx context.Context) error {
@@ -145,7 +150,7 @@ func (s *Service) Disband(ctx context.Context, actor Actor, teamID, confirmName 
 		if err != nil {
 			return err
 		}
-		if err := authz.Authorize(actor.Principal, authz.TeamReview, authz.Attrs{LeaderID: team.LeaderID}); err != nil {
+		if err := authz.Authorize(actor, authz.TeamReview, authz.Attrs{LeaderID: team.LeaderID}); err != nil {
 			return err
 		}
 		if err := domain.CheckTeamActive(team); err != nil {
@@ -167,7 +172,7 @@ func (s *Service) Disband(ctx context.Context, actor Actor, teamID, confirmName 
 		return domain.Team{}, err
 	}
 	action := "team.disband"
-	if actor.Principal.Role == authz.RoleAdmin {
+	if actor.Role == authz.RoleAdmin {
 		action = "admin.team.disband"
 	}
 	s.auditWrite(ctx, actor, action, "team", teamID,
@@ -186,4 +191,38 @@ func (s *Service) userExists(ctx context.Context, userID string) (bool, error) {
 	}
 	_, ok := users[userID]
 	return ok, nil
+}
+
+// auditWrite emits one best-effort audit record for every TEAM management
+// write, on both the leader and the administrator path. A nil writer is skipped
+// so unit tests need no audit double; ADR-009 keeps audit outside the business
+// transaction (it runs after the tx commits, like the administrator rows).
+//
+// The action prefix is chosen by the caller: new rows use team.*, while the four
+// pre-existing administrator actions keep their admin.team.* names so the
+// back-office action filter does not break (project owner ruling). Detail is limited
+// to ids/enums/counts — never intro, announcement or applicant text.
+func (s *Service) auditWrite(ctx context.Context, actor authz.Principal, action, targetType, targetID string, detail map[string]any) {
+	if s.audit == nil {
+		return
+	}
+	entry := audit.Entry{
+		ActorName:  actor.Name,
+		ActorRole:  string(actor.Role),
+		Action:     action,
+		TargetType: targetType,
+		TargetID:   targetID,
+		RequestID:  problem.TraceID(ctx),
+	}
+	if actor.UserID != "" {
+		if id, err := uuid.Parse(actor.UserID); err == nil {
+			entry.ActorID = &id
+		}
+	}
+	if detail != nil {
+		if raw, err := json.Marshal(detail); err == nil {
+			entry.Detail = raw
+		}
+	}
+	audit.BestEffort(ctx, s.logger, s.audit, entry)
 }

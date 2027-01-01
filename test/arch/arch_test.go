@@ -1,6 +1,6 @@
 package arch_test
 
-// W1-B22 + W1-B28 — executable architecture gates (《测试怎么做》 G1~G6).
+// Executable architecture gates (《测试怎么做》 G1~G6).
 //
 // Split into three kinds of test:
 //   · TestG1..TestG6      — the real gate on this repository (must pass).
@@ -71,7 +71,7 @@ func loadSQLC(t *testing.T) []archsupport.SQLCEntry {
 
 // TestG1SQLCSchemaOwnership is the G1 gate on the real config (03:284): every entry may
 // only compile its own schema plus the ADR-019 whitelist, and none may point at
-// migrations/ (I-65).
+// migrations/.
 func TestG1SQLCSchemaOwnership(t *testing.T) {
 	entries := loadSQLC(t)
 	root := moduleRoot(t)
@@ -110,7 +110,7 @@ func TestG1SQLCSchemaOwnership(t *testing.T) {
 	}
 }
 
-// TestG1ViolationMigrationsBypass is violation sample ① (I-65): pointing an entry at
+// TestG1ViolationMigrationsBypass is violation sample ①: pointing an entry at
 // migrations/ must be rejected, because that directory contains every schema and would
 // let e.g. iam compile org.memberships (verified with a throw-away probe tree).
 func TestG1ViolationMigrationsBypass(t *testing.T) {
@@ -253,7 +253,7 @@ func TestG2ViolationNonSharedPackageStillReported(t *testing.T) {
 	}
 }
 
-// TestG2SharedPurePackagesAllowed pins the exception: internal/studentid (the W2 学号
+// TestG2SharedPurePackagesAllowed pins the exception: internal/studentid (the 学号
 // 归一包) and internal/ojkit may be imported by every domain, because they are zero-I/O
 // rule packages outside the domain/schema model.
 func TestG2SharedPurePackagesAllowed(t *testing.T) {
@@ -306,9 +306,9 @@ func TestG2SharedPurePackagesAllowed(t *testing.T) {
 
 // ───────────────────────── G3: transaction parameters ─────────────────────────
 
-// TestG3AppInterfacesHaveNoTxParams is the G3 gate (03:286). At W1 the app layer is
-// still landing, so the gate records how many interface methods it inspected: a
-// vacuous pass must be visible in the log, never silently green.
+// TestG3AppInterfacesHaveNoTxParams is the G3 gate (03:286). The gate records how
+// many interface methods it inspected: a vacuous pass must be visible in the log,
+// never silently green.
 func TestG3AppInterfacesHaveNoTxParams(t *testing.T) {
 	fset := token.NewFileSet()
 	findings, inspected, err := archsupport.CheckTxParams(fset, productionFiles(t))

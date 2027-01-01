@@ -1,11 +1,11 @@
 package seed_test
 
-// A2 — internal/adm/seed coverage (task-29 A2). This is the one production path that
+// internal/adm/seed coverage. This is the one production path that
 // creates an ADMIN, and it holds the only Argon2id parameters in the system; a silent
 // regression here would ship weak password hashes.
 //
 // Spec: ADR-017（Argon2id m=64MiB,t=3,p=2,salt16,key32；密码 10..128）、
-// 《用户与登录》（seed 可重复执行、已有则跳过）、06 W1-B19（serve 不建账号）。
+// 《用户与登录》（seed 可重复执行、已有则跳过；serve 不建账号）。
 
 import (
 	"context"
@@ -43,7 +43,7 @@ func migratedPool(t *testing.T) (*pgxpool.Pool, string) {
 // phcParams extracts the m/t/p tuple from a PHC string.
 var phcPattern = regexp.MustCompile(`^\$argon2id\$v=(\d+)\$m=(\d+),t=(\d+),p=(\d+)\$([A-Za-z0-9+/=]+)\$([A-Za-z0-9+/=]+)$`)
 
-// TestSeedHashesPasswordWithADR017Params covers A2①: the stored hash verifies with the
+// TestSeedHashesPasswordWithADR017Params covers: the stored hash verifies with the
 // official library and its PHC parameters equal the ADR-017 values exactly.
 func TestSeedHashesPasswordWithADR017Params(t *testing.T) {
 	pool, _ := migratedPool(t)

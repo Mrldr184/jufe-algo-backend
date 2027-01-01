@@ -1,6 +1,6 @@
 package app
 
-// 周期扫描与补投（W3c-08）。
+// 周期扫描与补投。
 //
 //   · ScanDue：按到期窗口找账号 → 幂等建 CRON 作业（活跃唯一键）→ 同事务 InsertTx 入队；
 //   · RescanQueued：真补投「QUEUED 且 river_job_id 缺失」的行（FOR UPDATE SKIP LOCKED，
@@ -109,7 +109,7 @@ func (s *ServerSync) RescanQueued(ctx context.Context) (int, error) {
 }
 
 // EnqueueBind enqueues the first full sync of a freshly bound server-scraped platform
-// (W7-R59, 《用户与登录》). It deliberately reuses enqueueJob so the oj.sync_jobs row and the
+// (《用户与登录》). It deliberately reuses enqueueJob so the oj.sync_jobs row and the
 // River job land in the caller's transaction (a bind must never leave a half-enrolled
 // binding behind). (false, nil) means an active job already exists — the idempotent
 // no-op path, not a failure.

@@ -7,11 +7,12 @@ import (
 
 	privateapi "jufe-algo/api/gen/go/private"
 	"jufe-algo/internal/ojdata/app"
+	"jufe-algo/internal/platform/httpkit"
 )
 
 // GetUserStatisticsOverview implements GET /api/users/{id}/statistics/overview.
 func (h *Handler) GetUserStatisticsOverview(ctx context.Context, request privateapi.GetUserStatisticsOverviewRequestObject) (privateapi.GetUserStatisticsOverviewResponseObject, error) {
-	principal, err := h.principal(ctx)
+	principal, err := requestPrincipal(ctx)
 	if err != nil {
 		return nil, err
 	}
@@ -24,7 +25,7 @@ func (h *Handler) GetUserStatisticsOverview(ctx context.Context, request private
 
 func mapStatisticsOverview(o app.StatisticsOverview) privateapi.UserStatisticsOverview {
 	return privateapi.UserStatisticsOverview{
-		UserId: uuidOf(o.UserID), CareerAcSubmits: int(o.CareerACSubmits),
+		UserId: httpkit.MustUUID(o.UserID), CareerAcSubmits: int(o.CareerACSubmits),
 		CareerSolvedProblems: int(o.CareerSolvedProblems), TodayAcSubmits: int(o.TodayACSubmits),
 		Year: mapPeriodComparison(o.Year), Month: mapPeriodComparison(o.Month),
 		Week: mapPeriodComparison(o.Week), Submits: mapOverviewSubmits(o.Submits),

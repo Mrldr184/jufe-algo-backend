@@ -19,6 +19,7 @@ import (
 	"jufe-algo/internal/platform/clock"
 	"jufe-algo/internal/platform/db"
 	"jufe-algo/internal/platform/httpapi"
+	"jufe-algo/internal/platform/ids"
 )
 
 // Deps are the collaborators cmd/server (or a wire slice) injects.
@@ -28,12 +29,10 @@ type Deps struct {
 	// Clock is the injectable time source (expiry/rate windows/test seams).
 	Clock clock.Clock
 	// IDs mints UUIDv7 primary keys (platform/ids.Generator).
-	IDs app.IDs
+	IDs ids.Source
 	// Audit is the ADM audit writer (nil tolerated; failures only warn).
 	Audit audit.Writer
-	// Sessions resolves the authenticated user id from the request context.
-	Sessions exporterhttp.SessionReader
-	// Identities is IAM's cross-domain reader (actor + export file names).
+	// Identities is IAM's cross-domain reader (export file names, job-owner names).
 	Identities app.IdentitySource
 	// Org is ORG's cross-domain reader (CLASS members, assistant scope).
 	Org app.OrgSource
@@ -97,7 +96,7 @@ func New(deps Deps) *Module {
 	})
 	idempotency := httpapi.NewIdempotencyStore(deps.Database.Pool(), deps.Clock)
 	return &Module{
-		Private:    exporterhttp.NewPrivateHandler(deps.Sessions, service, idempotency, deps.Clock, deps.Logger),
+		Private:    exporterhttp.NewPrivateHandler(service, idempotency, deps.Clock, deps.Logger),
 		Runner:     worker.NewRunner(service, deps.Logger),
 		Cleanup:    worker.NewCleaner(service, deps.Logger),
 		Purger:     service,

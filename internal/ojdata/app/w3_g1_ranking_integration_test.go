@@ -12,7 +12,6 @@ import (
 	"io"
 	"log/slog"
 	"testing"
-	"time"
 
 	"github.com/google/uuid"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -20,7 +19,6 @@ import (
 	"jufe-algo/internal/ojdata/app"
 	"jufe-algo/internal/ojdata/internal/repo"
 	"jufe-algo/internal/platform/clock"
-	"jufe-algo/internal/platform/db"
 	"jufe-algo/internal/platform/ids"
 	"jufe-algo/internal/platform/problem"
 	"jufe-algo/test/testutil"
@@ -30,20 +28,8 @@ import (
 func openRankingFixture(t *testing.T) (*pgxpool.Pool, *app.RankingService) {
 	t.Helper()
 	testutil.RequirePostgres(t, "rankings tiebreak SQL")
-	dsn := testutil.NewTestDatabase(t)
-	testutil.ApplyMigrations(t, dsn)
-	ctx, cancel := context.WithTimeout(context.Background(), 60*time.Second)
-	defer cancel()
-	pool, err := db.Open(ctx, dsn)
-	if err != nil {
-		t.Fatalf("open pool: %v", err)
-	}
-	t.Cleanup(pool.Close)
-	database, err := db.New(ctx, db.Config{URL: dsn}, slog.New(slog.NewTextHandler(io.Discard, nil)))
-	if err != nil {
-		t.Fatalf("db facade: %v", err)
-	}
-	t.Cleanup(database.Close)
+	database, _ := testutil.NewTestDB(t)
+	pool := database.Pool()
 	return pool, app.NewRankingService(repo.New(pool), database, ids.New(clock.System{}), clock.System{},
 		slog.New(slog.NewTextHandler(io.Discard, nil)))
 }
@@ -68,7 +54,7 @@ func TestG1RankingTiebreakIsStableAcrossPages(t *testing.T) {
 			t.Fatalf("insert user %d: %v", i, err)
 		}
 		for solved := 0; solved < 3; solved++ {
-			// 已解决题数现在只能来自 AC 流水（00005 删除了 solved_problems）。
+			// 已解决题数来自 AC 流水（solved_problems 表不存在）。
 			if _, err := pool.Exec(ctx, `
 				INSERT INTO ojdata.submissions
 					(id, user_id, platform, external_submit_id, problem_key, verdict, submitted_at)

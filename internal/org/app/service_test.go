@@ -19,6 +19,8 @@ import (
 	"jufe-algo/internal/org/internal/parser"
 	"jufe-algo/internal/platform/clock"
 	"jufe-algo/internal/platform/problem"
+
+	"jufe-algo/internal/platform/authz"
 )
 
 // ───────────────────────── fakes ─────────────────────────
@@ -588,8 +590,8 @@ func newTestClock() *clock.Fixed { return clock.NewFixed(time.Date(2026, 12, 8, 
 
 // testAdminActor mirrors the private HTTP surface, which performs management
 // writes as the authenticated session principal (never an empty placeholder).
-func testAdminActor() Actor {
-	return Actor{ID: "0192f0c4-7a3b-7c4d-8e9f-000000000001", Name: "管理员", Role: "ADMIN"}
+func testAdminActor() authz.Principal {
+	return authz.Principal{UserID: "0192f0c4-7a3b-7c4d-8e9f-000000000001", Name: "管理员", Role: authz.RoleAdmin}
 }
 
 // newPlacementFor builds a placement service over the in-memory repos.
@@ -614,11 +616,17 @@ func TestClassServiceCreateRestoreArchive(t *testing.T) {
 	}
 	if _, err := svc.Create(context.Background(), testAdminActor(), CreateClassInput{Type: "ADMIN", Name: "软件工程251"}); err == nil {
 		t.Fatal("duplicate active class accepted")
+	} else if code, ok := domain.CodeOf(err); !ok || code != domain.CodeAlreadyExists {
+		t.Fatalf("duplicate class code = %q/%v, want ALREADY_EXISTS", code, ok)
 	}
 
-	// Archive an empty class, then create same name again -> restored (same id).
+	// Archive an empty class (repeat archive is idempotent success), then create
+	// the same name again -> restored (same id, ACTIVE).
 	if _, err := svc.Archive(context.Background(), testAdminActor(), created.ID); err != nil {
 		t.Fatalf("Archive: %v", err)
+	}
+	if _, err := svc.Archive(context.Background(), testAdminActor(), created.ID); err != nil {
+		t.Fatalf("repeat archive must be idempotent success: %v", err)
 	}
 	restored, err := svc.Create(context.Background(), testAdminActor(), CreateClassInput{Type: "ADMIN", Name: "软件工程251"})
 	if err != nil {
@@ -714,6 +722,17 @@ func TestClassServiceMergeMovesStudentsAndMembers(t *testing.T) {
 	}
 	if _, err := svc.Merge(context.Background(), testAdminActor(), MergeInput{SourceID: src.ID, TargetID: dst.ID}); err == nil {
 		t.Fatal("repeat merge accepted")
+	} else if code, ok := domain.CodeOf(err); !ok || code != domain.CodeFailedPrecondition {
+		t.Fatalf("repeat merge code = %q/%v, want FAILED_PRECONDITION", code, ok)
+	}
+	elective, err := svc.Create(context.Background(), testAdminActor(), CreateClassInput{Type: "ELECTIVE", Name: "算法选班A"})
+	if err != nil {
+		t.Fatalf("create elective: %v", err)
+	}
+	if _, err := svc.Merge(context.Background(), testAdminActor(), MergeInput{SourceID: dst.ID, TargetID: elective.ID}); err == nil {
+		t.Fatal("cross-type merge accepted")
+	} else if code, ok := domain.CodeOf(err); !ok || code != domain.CodeFailedPrecondition {
+		t.Fatalf("cross-type merge code = %q/%v, want FAILED_PRECONDITION", code, ok)
 	}
 }
 
@@ -931,96 +950,98 @@ func TestRosterImportElectiveOnly(t *testing.T) {
 	}
 }
 
-func TestRosterImportFailedLeavesLog(t *testing.T) {
+// TestRosterImportFailureCases covers the failure boundaries: validation
+// failure (500/422/400) leaves exactly one FAILED log when the upload reached
+// the use case, while 415 media-type rejection leaves no log; an unwritable
+// FAILED log surfaces as 500 instead of hiding the outage behind the 4xx.
+func TestRosterImportFailureCases(t *testing.T) {
 	t.Parallel()
-	svc, _, students, _, imports := newRosterFixture()
-	_, err := svc.Import(context.Background(), testAdminActor(), ImportInput{
-		Kind: "ADMIN", FileName: "dup.csv",
-		Data: []byte("学号,姓名,学院,专业,班级\n2202506853,张三,信息,计科,A\n2202506853,张三,信息,计科,B\n"),
-	})
-	if err == nil {
-		t.Fatal("duplicate student ids accepted")
+	dupCSV := []byte("学号,姓名,学院,专业,班级\n2202506853,张三,信息,计科,A\n2202506853,张三,信息,计科,B\n")
+	cases := []struct {
+		name            string
+		source          string
+		fileName        string
+		data            []byte
+		createErr       error
+		wantDomainCode  string
+		wantProblem     problem.Code
+		wantProblemHTTP int
+		wantMediaType   bool
+		wantLogs        int
+		wantLogStatus   string
+		wantMessage     []string
+	}{
+		{
+			name: "duplicate ids leave FAILED log with file and row", fileName: "dup.csv", data: dupCSV,
+			wantDomainCode: domain.CodeUnprocessable, wantLogs: 1,
+			wantLogStatus: domain.RosterImportStatusFailed, wantMessage: []string{"dup.csv", "第 3 行"},
+		},
+		{
+			name: "unsupported extension writes no log", fileName: "roster.txt", data: []byte("x"),
+			wantMediaType: true, wantLogs: 0,
+		},
+		{
+			name: "JWC csv writes no log", source: "JWC", fileName: "jwc.csv",
+			data:          []byte("学号,姓名,班级\n2202506853,张三,虚拟现实技术261\n"),
+			wantMediaType: true, wantLogs: 0,
+		},
+		{
+			name: "zero-byte file leaves FAILED log with zero counts", fileName: "empty.xlsx", data: nil,
+			wantDomainCode: domain.CodeInvalidArgument, wantLogs: 1,
+			wantLogStatus: domain.RosterImportStatusFailed,
+			wantMessage:   []string{"empty.xlsx", "名单文件为空"},
+		},
+		{
+			name: "unwritable FAILED log returns 500", fileName: "dup.csv", data: dupCSV,
+			createErr:   errors.New("database is down"),
+			wantProblem: problem.Internal, wantProblemHTTP: 500, wantLogs: 0,
+		},
 	}
-	if code, ok := domain.CodeOf(err); !ok || code != domain.CodeUnprocessable {
-		t.Fatalf("code = %q/%v, want UNPROCESSABLE", code, ok)
-	}
-	if len(students.items) != 0 {
-		t.Fatalf("students written despite validation failure: %d", len(students.items))
-	}
-	if len(imports.items) != 1 || imports.items[0].Status != domain.RosterImportStatusFailed {
-		t.Fatalf("failed import log = %+v", imports.items)
-	}
-	if !strings.Contains(imports.items[0].ErrorMessage, "dup.csv") || !strings.Contains(imports.items[0].ErrorMessage, "第 3 行") {
-		t.Fatalf("error_message = %q, want file+row", imports.items[0].ErrorMessage)
-	}
-}
-
-// TestRosterImportMediaTypeLeavesNoLog pins the 415 rule: an unsupported
-// extension is rejected before the import starts, so no FAILED log is written.
-func TestRosterImportMediaTypeLeavesNoLog(t *testing.T) {
-	t.Parallel()
-	svc, _, _, _, imports := newRosterFixture()
-	_, err := svc.Import(context.Background(), testAdminActor(), ImportInput{
-		Kind: "ADMIN", FileName: "roster.txt", Data: []byte("x"),
-	})
-	var mediaTypeErr *parser.UnsupportedMediaTypeError
-	if !errors.As(err, &mediaTypeErr) {
-		t.Fatalf("err = %T (%v), want UnsupportedMediaTypeError", err, err)
-	}
-	if len(imports.items) != 0 {
-		t.Fatalf("415 wrote %d import logs, want 0", len(imports.items))
-	}
-}
-
-// TestRosterImportEmptyFileLeavesFailedLog pins the zero-byte upload rule: the
-// file field existed, so the admin must see one FAILED log with zero counts.
-func TestRosterImportEmptyFileLeavesFailedLog(t *testing.T) {
-	t.Parallel()
-	svc, _, students, _, imports := newRosterFixture()
-	_, err := svc.Import(context.Background(), testAdminActor(), ImportInput{
-		Kind: "ADMIN", FileName: "empty.xlsx", Data: nil,
-	})
-	if code, ok := domain.CodeOf(err); !ok || code != domain.CodeInvalidArgument {
-		t.Fatalf("code = %q/%v, want INVALID_ARGUMENT (err=%v)", code, ok, err)
-	}
-	if len(students.items) != 0 {
-		t.Fatalf("students written for an empty file: %d", len(students.items))
-	}
-	if len(imports.items) != 1 {
-		t.Fatalf("failed logs = %d, want 1", len(imports.items))
-	}
-	logged := imports.items[0]
-	if logged.Status != domain.RosterImportStatusFailed || logged.TotalRows != 0 {
-		t.Fatalf("failed log = %+v, want FAILED with zero counts", logged)
-	}
-	if !strings.Contains(logged.ErrorMessage, "empty.xlsx") || !strings.Contains(logged.ErrorMessage, "名单文件为空") {
-		t.Fatalf("error_message = %q, want file + empty-file reason", logged.ErrorMessage)
-	}
-}
-
-// TestRosterImportArchiveFailureReturnsInternal pins the 500 rule: when the
-// FAILED log itself cannot be written, the outage must not be hidden behind the
-// original 4xx.
-func TestRosterImportArchiveFailureReturnsInternal(t *testing.T) {
-	t.Parallel()
-	svc, _, students, _, imports := newRosterFixture()
-	imports.createErr = errors.New("database is down")
-	_, err := svc.Import(context.Background(), testAdminActor(), ImportInput{
-		Kind: "ADMIN", FileName: "dup.csv",
-		Data: []byte("学号,姓名,学院,专业,班级\n2202506853,张三,信息,计科,A\n2202506853,张三,信息,计科,B\n"),
-	})
-	if err == nil {
-		t.Fatal("expected an internal error")
-	}
-	p := problem.AsError(err)
-	if p == nil || p.Status != 500 || p.Code != problem.Internal {
-		t.Fatalf("problem = %+v, want 500 INTERNAL (err=%v)", p, err)
-	}
-	if len(students.items) != 0 {
-		t.Fatalf("students written despite the failure: %d", len(students.items))
-	}
-	if len(imports.items) != 0 {
-		t.Fatalf("logs = %d, want 0 (the log write itself failed)", len(imports.items))
+	for _, tc := range cases {
+		tc := tc
+		t.Run(tc.name, func(t *testing.T) {
+			svc, _, students, _, imports := newRosterFixture()
+			imports.createErr = tc.createErr
+			_, err := svc.Import(context.Background(), testAdminActor(), ImportInput{
+				Kind: "ADMIN", Source: tc.source, FileName: tc.fileName, Data: tc.data,
+			})
+			switch {
+			case tc.wantProblemHTTP != 0:
+				p := problem.AsError(err)
+				if p == nil || p.Status != tc.wantProblemHTTP || p.Code != tc.wantProblem {
+					t.Fatalf("problem = %+v, want %d %s (err=%v)", p, tc.wantProblemHTTP, tc.wantProblem, err)
+				}
+			case tc.wantMediaType:
+				var mediaTypeErr *parser.UnsupportedMediaTypeError
+				if !errors.As(err, &mediaTypeErr) {
+					t.Fatalf("err = %T (%v), want UnsupportedMediaTypeError", err, err)
+				}
+			default:
+				if code, ok := domain.CodeOf(err); !ok || code != tc.wantDomainCode {
+					t.Fatalf("code = %q/%v, want %s (err=%v)", code, ok, tc.wantDomainCode, err)
+				}
+			}
+			if len(students.items) != 0 {
+				t.Fatalf("students written despite failure: %d", len(students.items))
+			}
+			if len(imports.items) != tc.wantLogs {
+				t.Fatalf("logs = %d, want %d: %+v", len(imports.items), tc.wantLogs, imports.items)
+			}
+			if tc.wantLogs == 1 {
+				logged := imports.items[0]
+				if logged.Status != tc.wantLogStatus {
+					t.Fatalf("failed log = %+v, want status %s", logged, tc.wantLogStatus)
+				}
+				if tc.fileName == "empty.xlsx" && logged.TotalRows != 0 {
+					t.Fatalf("failed log = %+v, want zero counts", logged)
+				}
+				for _, part := range tc.wantMessage {
+					if !strings.Contains(logged.ErrorMessage, part) {
+						t.Fatalf("error_message = %q, want %q", logged.ErrorMessage, part)
+					}
+				}
+			}
+		})
 	}
 }
 
@@ -1089,24 +1110,6 @@ func TestRosterImportJWCWorkbook(t *testing.T) {
 	}
 }
 
-// TestRosterImportJWCRejectsCSVWithoutLog pins the 415 rule for JWC: only xlsx
-// is accepted, and a media-type rejection leaves no import log.
-func TestRosterImportJWCRejectsCSVWithoutLog(t *testing.T) {
-	t.Parallel()
-	svc, _, _, _, imports := newRosterFixture()
-	_, err := svc.Import(context.Background(), testAdminActor(), ImportInput{
-		Kind: "ADMIN", Source: "JWC", FileName: "jwc.csv",
-		Data: []byte("学号,姓名,班级\n2202506853,张三,虚拟现实技术261\n"),
-	})
-	var mediaTypeErr *parser.UnsupportedMediaTypeError
-	if !errors.As(err, &mediaTypeErr) {
-		t.Fatalf("csv+JWC err = %T (%v), want UnsupportedMediaTypeError", err, err)
-	}
-	if len(imports.items) != 0 {
-		t.Fatalf("csv+JWC wrote %d import logs, want 0", len(imports.items))
-	}
-}
-
 // ───────────────────────── claim ─────────────────────────
 
 func TestClaimService(t *testing.T) {
@@ -1128,12 +1131,15 @@ func TestClaimService(t *testing.T) {
 	}); err != nil {
 		t.Fatalf("seed student: %v", err)
 	}
-	result, err := svc.Claim(context.Background(), ClaimInput{StudentID: "2202506853", Name: "张三", Username: "zhangsan", Password: "password123"})
+	result, err := svc.Claim(context.Background(), ClaimInput{StudentID: " 2202506853 ", Name: " 张三 ", Username: "zhangsan", Password: "password123"})
 	if err != nil {
 		t.Fatalf("Claim: %v", err)
 	}
 	if result.AdminClassID != class.ID || len(reg.created) != 1 {
 		t.Fatalf("claim = %+v / registrar = %+v", result, reg.created)
+	}
+	if result.Name != "张三" || result.StudentID != "2202506853" {
+		t.Fatalf("claim identity = %+v, want trimmed 张三/2202506853", result)
 	}
 	// users.name 来自名单，不是提交时的拼写。
 	if reg.created[0].Name != "张三" {
@@ -1148,6 +1154,8 @@ func TestClaimService(t *testing.T) {
 	// 姓名不符 → 422；名单无此人 → 404；7 位学号 → 400。
 	if _, err := svc.Claim(context.Background(), ClaimInput{StudentID: "2202506853", Name: "李四", Username: "lisi", Password: "password123"}); err == nil {
 		t.Fatal("name mismatch accepted")
+	} else if code, ok := domain.CodeOf(err); !ok || code != domain.CodeUnprocessable {
+		t.Fatalf("name mismatch code = %q/%v, want UNPROCESSABLE", code, ok)
 	}
 	if _, err := svc.Claim(context.Background(), ClaimInput{StudentID: "2202509999", Name: "无名", Username: "nobody", Password: "password123"}); err == nil {
 		t.Fatal("unknown student accepted")

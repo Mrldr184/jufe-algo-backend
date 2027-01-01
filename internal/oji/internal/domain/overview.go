@@ -115,6 +115,7 @@ type OverviewRow struct {
 	Bound           bool
 	BindingState    string
 	Account         *AccountSummary
+	PublicAccount   *string
 	Authorization   *PluginAuthorization
 	Sync            SyncSummary
 	FailureCode     *string
@@ -172,11 +173,15 @@ func newerAuthorization(a, b PluginAuthorization) bool {
 //   - SERVER channel: the user has a platform_accounts row;
 //   - PLUGIN channel: a live plugin authorization exists (historical account rows do not count).
 func EffectiveBound(channel ojcatalog.Channel, hasAccount bool, auths []PluginAuthorization, now time.Time) bool {
+	return effectiveBoundFromRepresentative(channel, hasAccount, SelectRepresentativeAuthorization(auths, now), now)
+}
+
+func effectiveBoundFromRepresentative(channel ojcatalog.Channel, hasAccount bool,
+	representative *PluginAuthorization, now time.Time) bool {
 	switch channel {
 	case ojcatalog.ChannelServer:
 		return hasAccount
 	case ojcatalog.ChannelPlugin:
-		representative := SelectRepresentativeAuthorization(auths, now)
 		return representative != nil && EffectiveAuthorizationStatus(*representative, now) == AuthStatusActive
 	default:
 		return false
@@ -186,22 +191,35 @@ func EffectiveBound(channel ojcatalog.Channel, hasAccount bool, auths []PluginAu
 // ProjectOverviewPlatform computes the complete unified row for one platform.
 func ProjectOverviewPlatform(spec ojcatalog.Platform, facts OverviewFacts, now time.Time) OverviewRow {
 	hasAccount := facts.Account != nil
+	var representative *PluginAuthorization
+	if spec.Channel == ojcatalog.ChannelPlugin {
+		representative = SelectRepresentativeAuthorization(facts.Authorizations, now)
+	}
 	row := OverviewRow{
-		Platform:        spec.Code,
-		Channel:         spec.Channel,
-		Bound:           EffectiveBound(spec.Channel, hasAccount, facts.Authorizations, now),
+		Platform: spec.Code, Channel: spec.Channel,
+		Bound:           effectiveBoundFromRepresentative(spec.Channel, hasAccount, representative, now),
 		SubmissionCount: facts.SubmissionCount,
 	}
 	if hasAccount {
 		row.Account = facts.Account
 	}
 	if spec.Channel == ojcatalog.ChannelPlugin {
-		row.Authorization = SelectRepresentativeAuthorization(facts.Authorizations, now)
+		row.Authorization = representative
+		if representative != nil {
+			if handle, ok := representative.PublicAccount(now); ok {
+				row.PublicAccount = &handle
+			}
+		}
 		row.BindingState = pluginBindingState(row.Bound, row.Authorization, hasAccount, now)
 		runAuth := authorizationForRun(facts.LatestRun, facts.Authorizations)
 		row.Sync, row.FailureCode = projectPluginSync(facts.LatestRun, facts.PluginSuccessAt, facts.State, runAuth, now)
 		row.FailureMessage = nil
 	} else {
+		if hasAccount {
+			if handle, ok := ojcatalog.PublicHandle(spec.Code, facts.Account.Username); ok {
+				row.PublicAccount = &handle
+			}
+		}
 		row.BindingState = serverBindingState(hasAccount)
 		if hasAccount {
 			row.Sync, row.FailureCode, row.FailureMessage = projectServerSync(facts.State, facts.Job, facts.PluginSuccessAt)

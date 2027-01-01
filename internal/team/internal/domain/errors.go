@@ -46,7 +46,7 @@ func FailedPrecondition(format string, args ...any) error {
 }
 
 // Unprocessable reports a well-formed value that violates a size or format
-// bound (R-W4-10: 参数/上限 -> 422).
+// bound (参数/上限 -> 422).
 func Unprocessable(format string, args ...any) error {
 	return &Error{Code: CodeUnprocessable, Message: fmt.Sprintf(format, args...)}
 }

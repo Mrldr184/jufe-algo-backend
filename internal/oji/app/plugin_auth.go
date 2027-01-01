@@ -1,10 +1,8 @@
 package app
 
-// 插件授权用例（W3d 切片 A；《数据从哪里来》）。
+// 插件授权用例（《数据从哪里来》）。
 //
-// 凭据纪律：code / claim_code / token 的**明文只出现在各自响应里一次**，服务端只存 sha256 hex；
-// 本文件不记录日志、不把明文放进任何返回结构（除 Create/Claim/Exchange 的三个明文出口）。
-// 审计摘要走 operation_logs（07 无 client_sync_audits 表），只写 id/status/counts，绝不含凭据。
+// 凭据纪律：明文只在 Create/Claim/Exchange 响应里出现一次，服务端只存 sha256 hex；日志与审计不含凭据。
 
 import (
 	"context"
@@ -15,7 +13,10 @@ import (
 
 	"jufe-algo/internal/oji/internal/domain"
 	"jufe-algo/internal/platform/authz"
+	"jufe-algo/internal/platform/clock"
+	"jufe-algo/internal/platform/ids"
 	"jufe-algo/internal/platform/problem"
+	"jufe-algo/internal/platform/tx"
 )
 
 // PluginAuthorization is the domain row type; the app layer aliases it so existing
@@ -33,19 +34,19 @@ type PluginStore interface {
 	Insert(ctx context.Context, in PluginAuthorization) (PluginAuthorization, error)
 	ListByUser(ctx context.Context, userID string) ([]PluginAuthorization, error)
 	GetByID(ctx context.Context, id string) (PluginAuthorization, error)
-	// ActiveExists reports whether the user already holds a live device token
-	// for the platform (contract 409 on a second grant until revoked).
-	ActiveExists(ctx context.Context, userID, platform string) (bool, error)
-	// ActiveExistsExcept is ActiveExists excluding one row id (the exchange target).
-	ActiveExistsExcept(ctx context.Context, userID, platform, exceptID string) (bool, error)
+	// ActiveExists reports whether the user holds a live device token for the platform
+	// at now (ACTIVE, unrevoked and unexpired); contract 409 on a second grant.
+	ActiveExists(ctx context.Context, userID, platform string, now time.Time) (bool, error)
+	// ActiveExistsExcept is ActiveExists at now excluding one row id (the exchange target).
+	ActiveExistsExcept(ctx context.Context, userID, platform, exceptID string, now time.Time) (bool, error)
 	Revoke(ctx context.Context, id, userID string) (PluginAuthorization, error)
 	Claim(ctx context.Context, claimCodeHash string) (PluginAuthorization, error)
 	ByCodeHash(ctx context.Context, codeHash string) (PluginAuthorization, error)
 	SetCode(ctx context.Context, id, codeHash string, expiresAt time.Time) error
 	// Activate performs the PENDING→ACTIVE exchange with the single-ACTIVE guard in
-	// the same SQL statement; 0 rows is classified by Exchange (409 vs 422).
+	// the same SQL statement at now; 0 rows is classified by Exchange (409 vs 422).
 	Activate(ctx context.Context, codeHash, userID, platform, tokenHash, clientKind, clientVersion string,
-		expiresAt time.Time) (PluginAuthorization, error)
+		expiresAt, now time.Time) (PluginAuthorization, error)
 	ByTokenHash(ctx context.Context, tokenHash string) (PluginAuthorization, error)
 	// TerminateSyncByAuthorization closes the authorization's in-flight sync work in
 	// the caller's transaction: ACTIVE sessions become TERMINATED and their RUNNING runs
@@ -79,9 +80,9 @@ var (
 // guaranteed when the guard read/write is serialized with its competitor.
 type PluginAuthService struct {
 	store  PluginStore
-	tx     TxRunner
-	clock  Clock
-	ids    IDGenerator
+	tx     tx.Runner
+	clock  clock.Clock
+	ids    ids.Source
 	audit  AuditWriter
 	logger *slog.Logger
 }
@@ -89,7 +90,7 @@ type PluginAuthService struct {
 // NewPluginAuthService builds the service. tx must be the composition root's
 // transaction runner (platform/db); the grant/exchange paths run in it.
 // auditWriter may be nil: audit is observability, never correctness (ADR-009).
-func NewPluginAuthService(store PluginStore, tx TxRunner, clk Clock, ids IDGenerator,
+func NewPluginAuthService(store PluginStore, tx tx.Runner, clk clock.Clock, ids ids.Source,
 	auditWriter AuditWriter, logger *slog.Logger) *PluginAuthService {
 	if logger == nil {
 		logger = slog.Default()
@@ -109,9 +110,9 @@ type PluginGrant struct {
 //
 // Authorization is the first step (《权限与可见性》): the matrix row oj_account.bind/sync
 // is self-only and TEACHER is denied (《权限与可见性》), so a teacher gets 403
-// before any row is written. A platform may hold at most one live device token:
-// while an ACTIVE authorization exists a new grant answers 409 ALREADY_EXISTS
-// and the caller must revoke first (private.yaml#postPluginAuthorization).
+// before any row is written. While an effective (ACTIVE and unexpired) authorization
+// exists a new grant answers 409 ALREADY_EXISTS and the caller must revoke first
+// (private.yaml#postPluginAuthorization); expired rows do not block a new grant.
 //
 // The pre-check and the INSERT are one transaction behind the (user, platform)
 // advisory lock (PluginStore.LockSlot), so a concurrent exchange of a sibling
@@ -167,7 +168,8 @@ func (s *PluginAuthService) insertGrant(ctx context.Context, userID, platform st
 	if err := s.store.LockSlot(ctx, userID, platform); err != nil {
 		return PluginGrant{}, err
 	}
-	active, err := s.store.ActiveExists(ctx, userID, platform)
+	now := s.clock.Now()
+	active, err := s.store.ActiveExists(ctx, userID, platform, now)
 	if err != nil {
 		return PluginGrant{}, err
 	}
@@ -186,7 +188,7 @@ func (s *PluginAuthService) insertGrant(ctx context.Context, userID, platform st
 	if err != nil {
 		return PluginGrant{}, err
 	}
-	expires := s.clock.Now().Add(domain.PluginCodeTTL)
+	expires := now.Add(domain.PluginCodeTTL)
 	created, err := s.store.Insert(ctx, PluginAuthorization{
 		ID: id.String(), UserID: userID, Platform: platform, Status: "PENDING",
 		Scope: domain.PluginScope, ClientKind: optionalString(in.ClientKind),
@@ -302,12 +304,9 @@ type TokenResult struct {
 // Exchange verifies PKCE + one-shot code and issues the 90-day device token.
 //
 // The PENDING→ACTIVE transition is guarded inside the UPDATE itself (《数据从哪里来》):
-// if another ACTIVE authorization already exists for the same (user, platform),
-// the statement updates 0 rows and this method answers 409 ALREADY_EXISTS. The
-// rejected row stays PENDING (not consumed), so revoking the old token and
-// retrying the same code works inside its 2-minute window. A consumed code or
-// an expired one still answers 422 (the row itself is excluded from the guard),
-// preserving the one-shot semantics.
+// another effective (ACTIVE and unexpired) authorization makes it update 0 rows and
+// answer 409 ALREADY_EXISTS; expired rows do not block. Rejected rows stay PENDING
+// so retrying after revoke/expiry works in the 2-minute window; bad codes stay 422.
 //
 // The guarded UPDATE runs in one transaction behind the same (user, platform)
 // advisory lock CreateGrant takes. That serialization is what makes the guard
@@ -333,7 +332,8 @@ func (s *PluginAuthService) Exchange(ctx context.Context, in TokenRequest) (Toke
 	if err != nil {
 		return TokenResult{}, err
 	}
-	expires := s.clock.Now().Add(domain.PluginTokenTTL)
+	now := s.clock.Now()
+	expires := now.Add(domain.PluginTokenTTL)
 	var activated PluginAuthorization
 	err = s.tx.WithTx(ctx, func(txCtx context.Context) error {
 		// The lock key is the PENDING row's (user, platform): the pair CreateGrant
@@ -343,13 +343,13 @@ func (s *PluginAuthService) Exchange(ctx context.Context, in TokenRequest) (Toke
 			return err
 		}
 		row, err := s.store.Activate(txCtx, codeHash, pending.UserID, pending.Platform,
-			domain.HashSecret(token), derefString(in.ClientKind), derefString(in.ClientVersion), expires)
+			domain.HashSecret(token), derefString(in.ClientKind), derefString(in.ClientVersion), expires, now)
 		if err != nil {
 			if errors.Is(err, ErrPluginCodeInvalid) {
 				// 0 rows is ambiguous at the SQL layer: invalid/consumed/expired code, or
-				// another live token. Only the latter is a 409; the row being exchanged is
-				// excluded so replaying an already-activated code still answers 422.
-				blocked, checkErr := s.store.ActiveExistsExcept(txCtx, pending.UserID, pending.Platform, pending.ID)
+				// another effective token. Only the latter is a 409; the row being exchanged
+				// is excluded so replaying an already-activated code still answers 422.
+				blocked, checkErr := s.store.ActiveExistsExcept(txCtx, pending.UserID, pending.Platform, pending.ID, now)
 				if checkErr != nil {
 					return checkErr
 				}

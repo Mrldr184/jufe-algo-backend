@@ -1,6 +1,6 @@
 package main
 
-// /healthz probes (W1-B17 three-state: DB / migration version / River depth).
+// /healthz probes (three-state: DB / migration version / River depth).
 
 import (
 	"context"

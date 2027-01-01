@@ -1,6 +1,6 @@
 package http
 
-// 独立验证（t14）· 登录 API 的 remember 选项端到端（public.yaml#LoginRequest.remember +
+// 登录 API 的 remember 选项端到端（public.yaml#LoginRequest.remember +
 // security.yaml 的长短会话 Cookie 口径）。
 //
 // 只经公开构造器装配：真实 app.Service + 真实 session.Manager（与 cmd/server 相同的
@@ -61,7 +61,8 @@ func newRememberLoginStack(t *testing.T) *rememberLoginStack {
 		ID: "0192f0c4-7a3b-7c4d-8e9f-0123456789ab", Username: "jufe_user", Name: "用户",
 		Role: "STUDENT", Status: "ACTIVE", PasswordHash: "fixture-hash", SessionVersion: 3,
 	}
-	service := app.NewService(loginUserReader{user: user}, manager, loginPasswordVerifier)
+	service := app.NewService(loginUserReader{user: user},
+		app.NewPasswordAuthenticator(loginUserReader{user: user}, loginPasswordVerifier), manager)
 	return &rememberLoginStack{handler: NewSessionHandler(service), manager: manager}
 }
 

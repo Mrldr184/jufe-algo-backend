@@ -1,4 +1,4 @@
-// Package storage owns the filesystem seam described in 06 W1-B15 and 《代码怎么组织》:
+// Package storage owns the filesystem seam described in 《代码怎么组织》:
 //
 //   - DATA_DIR is the root; CUL owns UPLOAD_DIR and EXP owns EXPORT_DIR.
 //   - Writes are atomic (temp file + fsync + rename), so a failed upload never
@@ -18,6 +18,8 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+
+	"jufe-algo/internal/platform/config"
 )
 
 // Sentinel errors callers can map to problem+json codes.
@@ -259,4 +261,31 @@ func (c *ctxReader) Read(p []byte) (int, error) {
 		return 0, err
 	}
 	return c.r.Read(p)
+}
+
+// The two ownership-scoped stores from 《代码怎么组织》
+//
+// File ownership is explicit so domains cannot silently write to shared paths:
+//   - UPLOAD_DIR belongs to CUL (culture images);
+//   - EXPORT_DIR belongs to EXP (export archives).
+//
+// Both are derived from DATA_DIR by platform/config; composition root opens each
+// store once and injects it into the owning domain only.
+
+// OpenUpload opens the CUL-owned upload store (DATA_DIR/uploads by default).
+func OpenUpload(cfg config.Config) (*Store, error) {
+	store, err := New(cfg.UploadDir)
+	if err != nil {
+		return nil, fmt.Errorf("open upload store: %w", err)
+	}
+	return store, nil
+}
+
+// OpenExport opens the EXP-owned export store (DATA_DIR/exports by default).
+func OpenExport(cfg config.Config) (*Store, error) {
+	store, err := New(cfg.ExportDir)
+	if err != nil {
+		return nil, fmt.Errorf("open export store: %w", err)
+	}
+	return store, nil
 }

@@ -2,12 +2,12 @@
 
 package e2e_test
 
-// W5-14 后端真栈 e2e：三条业务链路跑在真实组合根上（真 migrate + 真 PG + 真
+// 后端真栈 e2e：三条业务链路跑在真实组合根上（真 migrate + 真 PG + 真
 // serve 子进程 + 真 River worker + 真 scs 会话/CSRF/problem+json）。
 //
 // 注意：CultureArticleDetail 在 private.yaml 用 allOf 组合列表项（additionalProperties:
 // false）+ 详情字段；严格的 OpenAPI 校验器会按 base 的 additionalProperties 拒绝
-// content_md/liked/favorited。这是既有契约表达问题（W5-08 范围），本文件对文化
+// content_md/liked/favorited。这是既有契约表达问题；本文件对文化
 // 响应做字段级断言，契约 schema 校验保留给广播与导出（其结构可严格校验）。
 //
 // 链路①（《文化与公告》）：学生投稿 PENDING → 教师审核发布 PUBLISHED → 学生点赞（幂等）

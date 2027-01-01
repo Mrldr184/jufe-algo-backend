@@ -4,6 +4,7 @@ package oji
 import (
 	"context"
 	"log/slog"
+	"net/http"
 
 	ojdataapp "jufe-algo/internal/ojdata/app"
 	"jufe-algo/internal/oji/app"
@@ -19,11 +20,13 @@ import (
 )
 
 // Deps are the collaborators cmd/server injects.
+//
+// The caller of every private operation is read from the request context by the
+// HTTP adapters (the platform router resolves it once per request), so there is no
+// session or principal port here.
 type Deps struct {
-	DB       *db.DB
-	Sessions ojihttp.SessionReader
-	Roles    ojihttp.RoleReader
-	Logger   *slog.Logger
+	DB     *db.DB
+	Logger *slog.Logger
 	// Audit is the ADM audit writer (nil tolerated; failures only warn). Unbind,
 	// rebind and plugin-authorization changes write one ops.operation_logs row each
 	// so a hard delete stays traceable (ADR-009).
@@ -44,7 +47,7 @@ type Deps struct {
 	// usernames/names and the `user` filter resolves name/username keywords.
 	Users app.SyncJobUserReader
 	// Ingest is OJD's server-fetch ingest port (《数据从哪里来》). The pipeline built here is
-	// also the one binding uses to enqueue the first full sync (W7-R59).
+	// also the one binding uses to enqueue the first full sync.
 	Ingest app.OJDIngest
 	// PageIngest writes one plugin page into OJD's fact tables inside the ambient
 	// transaction (《数据从哪里来》). Implemented by OJD's ingest use case; OJI never writes
@@ -80,7 +83,7 @@ type PrivateOJIEventHandler struct{ *ojihttp.PluginAuthHandler }
 type PrivateOJIMatrixHandler struct{ *ojihttp.MatrixHandler }
 
 // PublicOJIEventHandler is the named wrapper for the five anonymous plugin operations:
-// claim + token (slice A) and the three sync-session operations (slice B). Same rule:
+// claim + token and the three sync-session operations. Same rule:
 // a real named type, never a type alias.
 type PublicOJIEventHandler struct {
 	*ojihttp.PluginAuthHandler
@@ -88,9 +91,14 @@ type PublicOJIEventHandler struct {
 }
 
 // ProtocolOK reports whether a client X-Plugin-Protocol-Version is acceptable
-// (《数据从哪里来》). Exported here so the composition root can gate /api/plugin/* without
-// importing the domain package across the layer boundary.
+// (《数据从哪里来》). Exported so callers outside the domain (independent tests
+// included) can answer that question without reaching into the domain package.
 func ProtocolOK(version int) bool { return ojidomain.ProtocolOK(version) }
+
+// PluginProtocolGate rejects stale/non-conforming userscripts before any auth or
+// business code: it is the /api/plugin/* protocol-version gate the composition
+// root wraps around the public handler.
+func PluginProtocolGate(next http.Handler) http.Handler { return ojihttp.PluginProtocolGate(next) }
 
 // Module exposes the OJI HTTP surfaces and the sync-job use case (River workers need it).
 type Module struct {
@@ -102,13 +110,13 @@ type Module struct {
 	PrivateOJIEventHandler *PrivateOJIEventHandler
 	PublicOJIEventHandler  *PublicOJIEventHandler
 
-	// Contest matrix (《数据从哪里来》): OJI now owns the endpoint OJD used to serve.
+	// Contest matrix (《数据从哪里来》): OJI owns the endpoint; OJD exposes only the aggregate reader.
 	PrivateOJIMatrixHandler *PrivateOJIMatrixHandler
 
 	// SyncJobs is the job state machine the composition root registers as a River runner.
 	SyncJobs *app.SyncJobService
 	// ServerSync is the server-fetch pipeline (《数据从哪里来》). The composition root registers it
-	// as a River runner; binding already holds it as its BindSyncEnqueuer (W7-R59).
+	// as a River runner; binding already holds it as its BindSyncEnqueuer.
 	ServerSync *app.ServerSync
 	// PluginSync is the browser-plugin session state machine. The composition root only
 	// needs its TTL sweep (ExpireSessions) for the periodic cleanup job (《数据从哪里来》).
@@ -147,14 +155,14 @@ func New(deps Deps) *Module {
 		return deps.DB.Querier(ctx)
 	}, clk)
 	// The pipeline is built FIRST: binding Create enqueues its first full sync through
-	// ServerSync.EnqueueBind (W7-R59); the composition root reuses this instance.
+	// ServerSync.EnqueueBind; the composition root reuses this instance.
 	serverSync := NewServerSync(deps.DB, deps.Ingest, deps.Enqueuer, deps.Logger)
 	binding := app.NewService(accounts, deps.DB, clk, ids.New(clk),
 		deps.Purger, serverSync, deps.Audit, deps.Logger)
 
 	jobs := NewSyncJobService(deps.DB, deps.Enqueuer, deps.Logger, deps.Users)
 
-	// deps.DB is the composition root's TxRunner (platform/db): CreateGrant and
+	// deps.DB is the composition root's transaction runner (platform/db): CreateGrant and
 	// Exchange serialize on the (user, platform) advisory lock inside it.
 	pluginAuth := app.NewPluginAuthService(ojirepo.NewPluginRepo(deps.DB.Pool()), deps.DB,
 		clk, ids.New(clk), deps.Audit, deps.Logger)
@@ -171,11 +179,11 @@ func New(deps Deps) *Module {
 	matrixService := app.NewMatrixService(deps.ContestAggregates, accounts, sources, ranks,
 		clk, deps.Logger)
 
-	bindingHandler := ojihttp.NewBindingHandler(deps.Sessions, deps.Roles, binding, overview)
-	jobHandler := ojihttp.NewSyncJobHandler(deps.Sessions, deps.Roles, jobs)
-	pluginHandler := ojihttp.NewPluginAuthHandler(deps.Sessions, deps.Roles, pluginAuth, clk)
+	bindingHandler := ojihttp.NewBindingHandler(binding, overview)
+	jobHandler := ojihttp.NewSyncJobHandler(jobs)
+	pluginHandler := ojihttp.NewPluginAuthHandler(pluginAuth, clk)
 	syncHandler := ojihttp.NewPluginSyncHandler(pluginSync)
-	matrixHandler := ojihttp.NewMatrixHandler(deps.Sessions, deps.Roles, matrixService)
+	matrixHandler := ojihttp.NewMatrixHandler(matrixService)
 
 	return &Module{
 		PrivateOJIBindingHandler: &PrivateOJIBindingHandler{BindingHandler: bindingHandler},

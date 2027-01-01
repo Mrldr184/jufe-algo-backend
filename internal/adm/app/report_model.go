@@ -3,7 +3,7 @@ package app
 import (
 	"time"
 
-	taskapp "jufe-algo/internal/task/app"
+	"jufe-algo/internal/platform/authz"
 )
 
 // PeriodReport is the pure response model. JSON tags are the contract field names;
@@ -112,5 +112,5 @@ type PeriodReportInput struct {
 	Period string
 	Anchor *string
 	// Actor is the authenticated admin, forwarded to TASK.Statistics without forging.
-	Actor taskapp.Actor
+	Actor authz.Principal
 }

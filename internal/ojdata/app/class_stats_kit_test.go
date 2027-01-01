@@ -4,6 +4,8 @@ import (
 	"context"
 	"testing"
 	"time"
+
+	"jufe-algo/internal/platform/clock"
 )
 
 func TestZeroFillDailySeries(t *testing.T) {
@@ -96,7 +98,7 @@ func TestClassStatisticsSummary(t *testing.T) {
 	service := NewClassStatisticsService(source,
 		fakeClassRanking{rows: []RankSourceRow{{UserID: "u1", Username: "u1", Name: "张三", Role: "STUDENT", Score: 10, WeekScore: 2, LastSubmit: &now}}},
 		fakeTeamRanking{rows: []RankSourceRow{{Score: 4, WeekScore: 1, LastSubmit: &now}}},
-		repo, fixedClock{now: now})
+		repo, clock.NewFixed(now))
 	data, err := service.Statistics(context.Background(), "c1")
 	if err != nil {
 		t.Fatalf("Statistics: %v", err)
@@ -113,7 +115,7 @@ func TestClassStatisticsSummary(t *testing.T) {
 	if len(data.Teams) != 1 || data.Teams[0].TeamName != "队伍A" || data.Teams[0].TotalAC != 4 {
 		t.Fatalf("teams = %+v", data.Teams)
 	}
-	missing := NewClassStatisticsService(fakeClassSource{ok: false}, fakeClassRanking{}, fakeTeamRanking{}, fakeClassStatsRepo{}, fixedClock{now: now})
+	missing := NewClassStatisticsService(fakeClassSource{ok: false}, fakeClassRanking{}, fakeTeamRanking{}, fakeClassStatsRepo{}, clock.NewFixed(now))
 	if _, err := missing.Statistics(context.Background(), "missing"); err == nil {
 		t.Fatal("missing class accepted")
 	}

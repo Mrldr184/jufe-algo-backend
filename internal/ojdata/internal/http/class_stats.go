@@ -1,7 +1,5 @@
 package http
 
-// Class statistics HTTP adapter (GET /api/classes/{id}/statistics, task-63).
-
 import (
 	"context"
 	"time"
@@ -14,20 +12,21 @@ import (
 	"jufe-algo/internal/ojdata/app"
 )
 
+// Class statistics HTTP adapter (GET /api/classes/{id}/statistics).
+
 // ClassStatsHandler implements the class statistics operation.
 type ClassStatsHandler struct {
-	stats     *app.ClassStatisticsService
-	principal PrincipalResolver
+	stats *app.ClassStatisticsService
 }
 
 // NewClassStatsHandler wires the class statistics handler.
-func NewClassStatsHandler(stats *app.ClassStatisticsService, principal PrincipalResolver) *ClassStatsHandler {
-	return &ClassStatsHandler{stats: stats, principal: principal}
+func NewClassStatsHandler(stats *app.ClassStatisticsService) *ClassStatsHandler {
+	return &ClassStatsHandler{stats: stats}
 }
 
 // GetClassStatistics implements GET /api/classes/{id}/statistics.
 func (h *ClassStatsHandler) GetClassStatistics(ctx context.Context, request privateapi.GetClassStatisticsRequestObject) (privateapi.GetClassStatisticsResponseObject, error) {
-	if _, err := h.principal(ctx); err != nil {
+	if _, err := requestPrincipal(ctx); err != nil {
 		return nil, err
 	}
 	data, err := h.stats.Statistics(ctx, request.Id.String())
@@ -63,7 +62,7 @@ func buildClassStatistics(data app.ClassStatisticsData) (*privateapi.ClassStatis
 	// The daily series carries the complete non-LeetCode AC detail (only LeetCode
 	// is excluded), so ac_detail_available must be true and exclude LEETCODE
 	// explicitly — the same availability semantics as personal statistics
-	// (《统计怎么算》 力扣例外; GOLDEN-REPORT D8).
+	// (《统计怎么算》 力扣例外).
 	availability := privateapi.StatisticsAvailability{
 		AcDetailAvailable: true, SubmitHistoryAvailable: true,
 		ExcludedPlatforms: mapPlatformCodes(ojcatalog.AggregateOnlyCodes()),
@@ -139,4 +138,41 @@ func mapClassTeams(stats []app.ClassTeamStat) ([]privateapi.ClassTeamSummary, er
 		})
 	}
 	return teams, nil
+}
+
+// Team statistics HTTP adapter (GET /api/teams/{id}/statistics).
+
+// TeamStatsHandler implements the team statistics operation.
+type TeamStatsHandler struct {
+	stats *app.TeamStatsService
+}
+
+// NewTeamStatsHandler wires the team stats handler.
+func NewTeamStatsHandler(stats *app.TeamStatsService) *TeamStatsHandler {
+	return &TeamStatsHandler{stats: stats}
+}
+
+// GetTeamStatistics implements GET /api/teams/{id}/statistics.
+func (h *TeamStatsHandler) GetTeamStatistics(ctx context.Context, request privateapi.GetTeamStatisticsRequestObject) (privateapi.GetTeamStatisticsResponseObject, error) {
+	if _, err := requestPrincipal(ctx); err != nil {
+		return nil, err
+	}
+	stats, err := h.stats.Statistics(ctx, request.Id.String())
+	if err != nil {
+		return nil, err
+	}
+	teamID, err := uuid.Parse(stats.TeamID)
+	if err != nil {
+		return nil, err
+	}
+	active := stats.ActiveMembers
+	return privateapi.GetTeamStatistics200JSONResponse(privateapi.TeamStatistics{
+		TeamId:        openapi_types.UUID(teamID),
+		TeamName:      stats.TeamName,
+		Members:       stats.Members,
+		TotalAc:       stats.TotalAC,
+		WeekAc:        stats.WeekAC,
+		AvgAc:         float32(stats.AvgAC),
+		ActiveMembers: &active,
+	}), nil
 }

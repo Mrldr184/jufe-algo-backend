@@ -1,6 +1,6 @@
 package ojd_test
 
-// W3 第二批 —— contests/matrix 与赛历（《统计怎么算》：matrix 不落库、official_rank 缺失为
+// Contests/matrix 与赛历（《统计怎么算》：matrix 不落库、official_rank 缺失为
 // false/null；《数据从哪里来》：赛历只 upsert，旧场次保留）。
 
 import (

@@ -2,8 +2,7 @@ package domain
 
 // Boolean achievement flags derived from the submission stream
 // (SIGNALS-SPEC §2). Pure functions only. The single-pass event order is
-// preserved exactly as before the split: the "first event" and "previous event"
-// rules depend on it.
+// load-bearing: the "first event" and "previous event" rules depend on it.
 
 import (
 	"time"

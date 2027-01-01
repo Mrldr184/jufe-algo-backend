@@ -2,8 +2,8 @@ package hygiene_test
 
 // Group E — structure & hygiene budgets (《测试怎么做》).
 //
-// The rules themselves live in test/archsupport so that test/arch (W1-B22/B28) can
-// reuse the exact same implementation instead of copying it (task-28: 复用不要复制).
+// The rules themselves live in test/archsupport so that test/arch can
+// reuse the exact same implementation instead of copying it (复用不要复制).
 // This package keeps the structure/hygiene assertions and their human-readable diagnostics.
 
 import (
@@ -80,7 +80,7 @@ func TestProductionHasNoInitFuncs(t *testing.T) {
 }
 
 // TestProductionPackagesDoNotImportTestkit covers 《测试怎么做》:95「生产包不得 import testkit」.
-// No testkit package exists yet (《测试怎么做》:93 plans it for W1), so this is vacuously
+// No testkit package exists yet (《测试怎么做》:93 plans it), so this is vacuously
 // satisfied today and becomes a real fence the moment one lands.
 func TestProductionPackagesDoNotImportTestkit(t *testing.T) {
 	fset := token.NewFileSet()

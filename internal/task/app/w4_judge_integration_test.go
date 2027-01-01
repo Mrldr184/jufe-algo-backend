@@ -2,7 +2,7 @@
 
 package app_test
 
-// W4 独立测试（C1）· A 判定矩阵（真 PG + 真 OJD JudgeSource，06 W4-04 / 《任务》/3/9）。
+// 判定矩阵（真 PG + 真 OJD JudgeSource；《任务》/3/9）。
 //
 // 本文件锁「上层聚合 + 生产 SQL 端口」的接缝：
 //   · PROBLEM 生涯 AC（布置前也算）/ 不同平台同 key 不算；
@@ -26,17 +26,17 @@ import (
 func w4CountPtr(v int) *int { return &v }
 
 // myProgressOf loads the caller's own progress view (detail projection).
-func myProgressOf(t *testing.T, stack *taskStack, actor taskapp.Actor, taskID string) *taskapp.UserProgress {
+func myProgressOf(t *testing.T, stack *taskStack, actor authz.Principal, taskID string) *taskapp.UserProgress {
 	t.Helper()
 	detail, err := stack.Service.Get(context.Background(), actor, taskID)
 	requireNoError(t, err, "detail for progress")
 	if detail.MyProgress == nil {
-		t.Fatalf("caller %s is not a member of task %s", actor.ID, taskID)
+		t.Fatalf("caller %s is not a member of task %s", actor.UserID, taskID)
 	}
 	return detail.MyProgress
 }
 
-// TestW4JudgeMatrixIntegration covers T-A01/A02/A13/A14 on a live task.
+// TestW4JudgeMatrixIntegration covers the judging matrix on a live task.
 func TestW4JudgeMatrixIntegration(t *testing.T) {
 	now := time.Date(2026, 3, 10, 12, 0, 0, 0, time.UTC)
 	stack := newTaskStack(t, now)
@@ -65,10 +65,10 @@ func TestW4JudgeMatrixIntegration(t *testing.T) {
 	requireNoError(t, err, "create matrix task")
 	taskID := view.ID
 
-	// T-A01: career AC earned long before the task start still counts.
+	// Career AC earned long before the task start still counts.
 	stack.seedSolved(t, aliceID, "CODEFORCES", "100-A", start.Add(-30*24*time.Hour))
 	// bob has no CF solved fact at all.
-	// carol solved the SAME key on a different platform: must not satisfy CF (T-A02).
+	// carol solved the SAME key on a different platform: must not satisfy CF.
 	stack.seedSolved(t, carolID, "ATCODER", "100-A", start.Add(-24*time.Hour))
 
 	aliceMy := myProgressOf(t, stack, alice, taskID)
@@ -87,7 +87,7 @@ func TestW4JudgeMatrixIntegration(t *testing.T) {
 		t.Fatalf("carol solved the key on another platform; CF item must stay open: %+v", carolRow)
 	}
 
-	// T-A13: members resolve from the CURRENT class membership on every read.
+	// Members resolve from the CURRENT class membership on every read.
 	stats, err := stack.Service.Statistics(ctx, admin, taskID)
 	requireNoError(t, err, "statistics")
 	if stats.TotalMembers != 3 || stats.CompletedMembers != 1 {
@@ -103,7 +103,7 @@ func TestW4JudgeMatrixIntegration(t *testing.T) {
 		t.Fatalf("live member resolution after class change: total=%d completed=%d, want 2/1", stats.TotalMembers, stats.CompletedMembers)
 	}
 
-	// T-A14: a non-member cannot read the progress matrix; students who are not
+	// A non-member cannot read the progress matrix; students who are not
 	// the creator cannot read statistics either.
 	if _, err := stack.Service.Progress(ctx, dave, taskID); err == nil {
 		t.Fatal("non-member progress must be forbidden")
@@ -117,7 +117,6 @@ func TestW4JudgeMatrixIntegration(t *testing.T) {
 	}
 }
 
-// TestW4JudgeCountWindowIntegration covers T-A04/A05/A06/A07.
 func TestW4JudgeCountWindowIntegration(t *testing.T) {
 	now := time.Date(2026, 3, 10, 12, 0, 0, 0, time.UTC) // after due_at
 	stack := newTaskStack(t, now)
@@ -174,7 +173,7 @@ func TestW4JudgeCountWindowIntegration(t *testing.T) {
 		return stats.Items[0].Done
 	}
 
-	// T-A04/A05/A06: alice (k1,k2,k5 = 3) + carol (k1,k2,k3 = 3) done; bob 0.
+	// Alice (k1,k2,k5 = 3) + carol (k1,k2,k3 = 3) done; bob 0.
 	if done := itemDone(); done != 2 {
 		t.Fatalf("count item done = %d, want 2 (alice/carol); bob's excluded rows must not count", done)
 	}
@@ -194,7 +193,7 @@ func TestW4JudgeCountWindowIntegration(t *testing.T) {
 		t.Fatalf("bob below target (window/dedupe/LEETCODE/expiry rules): %+v", bobRow)
 	}
 
-	// T-A07: ACs submitted at/after due_at (and a fresh judgment after expiry)
+	// ACs submitted at/after due_at (and a fresh judgment after expiry)
 	// never change the fixed [start_at,due_at) count.
 	stack.seedSubmission(t, bobID, "CODEFORCES", "b6", "y1", "AC", due.Add(time.Minute))
 	stack.seedSubmission(t, bobID, "CODEFORCES", "b7", "y2", "AC", due.Add(2*time.Minute))
@@ -226,7 +225,6 @@ func TestW4JudgeCountWindowIntegration(t *testing.T) {
 	}
 }
 
-// TestW4ManualCheckIntegration covers T-A08/A09/A11.
 func TestW4ManualCheckIntegration(t *testing.T) {
 	now := time.Date(2026, 3, 10, 12, 0, 0, 0, time.UTC)
 	stack := newTaskStack(t, now)
@@ -271,7 +269,7 @@ func TestW4ManualCheckIntegration(t *testing.T) {
 		t.Fatalf("items not resolved: %+v", detail.Task.Items)
 	}
 
-	// T-A08: no checks means MANUAL stays open.
+	// No checks means MANUAL stays open.
 	aliceMy := myProgressOf(t, stack, alice, taskID)
 	if aliceMy.Completed || aliceMy.DoneItems != 1 {
 		t.Fatalf("manual item must stay open before confirmation: %+v", aliceMy)
@@ -321,7 +319,7 @@ func TestW4ManualCheckIntegration(t *testing.T) {
 		requireProblem(t, err, problem.Unprocessable, 422)
 	}
 
-	// T-A09 (domain semantics on stored rows): a task_checks row overrides an
+	// (domain semantics on stored rows): a task_checks row overrides an
 	// auto-completed PROBLEM -> MANUAL; deleting it falls back to AUTO.
 	stack.seedCheck(t, taskID, problemItemID, bobID, adminID, "legacy override")
 	bobMy := myProgressOf(t, stack, bob, taskID)
@@ -337,7 +335,7 @@ func TestW4ManualCheckIntegration(t *testing.T) {
 		t.Fatal("auto AC must keep the PROBLEM item done after revoking the override")
 	}
 
-	// T-A11: a staff member cannot confirm a non-member; a student cannot confirm
+	// A staff member cannot confirm a non-member; a student cannot confirm
 	// anyone at all.
 	if _, err := stack.Service.ManualCheck(ctx, admin, taskapp.ManualCheckInput{
 		TaskID: taskID, ItemID: manualItemID, UserID: daveID, Checked: true,

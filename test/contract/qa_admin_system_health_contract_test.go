@@ -1,6 +1,6 @@
 package contract_test
 
-// 独立验证：ADMIN 系统健康读口 GET /api/admin/system/health 的契约门禁（不需要 PostgreSQL）。
+// ADMIN 系统健康读口 GET /api/admin/system/health 的契约门禁（不需要 PostgreSQL）。
 //
 // 期望来源（只读契约）：
 //   - api/openapi/private.yaml 的 operationId getAdminSystemHealth；

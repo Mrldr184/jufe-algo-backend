@@ -12,7 +12,6 @@ package http_test
 
 import (
 	"bytes"
-	"context"
 	"mime/multipart"
 	"testing"
 
@@ -78,19 +77,19 @@ func TestPostRosterImportFailureLogBoundaries(t *testing.T) {
 			t.Parallel()
 			st := testutil.NewOrgStack(t)
 			adminID := seedUser(t, st, "roster_failure_admin", "名单管理员", "ADMIN")
-			module := newSecModule(t, st, &fakeSession{userID: adminID})
+			module := newSecModule(t, st)
 			_, err := module.Private.PostRosterImport(
-				problem.WithTraceID(context.Background(), "req-roster-failure"),
+				callerContext(t, st, adminID, "req-roster-failure"),
 				privateapi.PostRosterImportRequestObject{
 					Body: rosterUploadBoundary(t, "ADMIN", tc.withFile, tc.fileName, tc.data),
 				},
 			)
-			requireProblem(t, err, tc.wantStatus, tc.wantCode)
-			if got := countRows(t, st, "SELECT count(*) FROM org.roster_imports"); got != tc.wantLogCount {
+			testutil.RequireProblemError(t, err, tc.wantStatus, tc.wantCode)
+			if got := st.CountRows(t, "SELECT count(*) FROM org.roster_imports"); got != tc.wantLogCount {
 				t.Fatalf("roster_imports = %d, want %d", got, tc.wantLogCount)
 			}
 			if tc.wantLogCount == 1 {
-				if got := countRows(t, st,
+				if got := st.CountRows(t,
 					"SELECT count(*) FROM org.roster_imports WHERE status='FAILED' AND total_rows=0 AND error_message LIKE '%empty.csv%'"); got != 1 {
 					t.Fatalf("FAILED log with zero counts and file name = %d, want 1", got)
 				}

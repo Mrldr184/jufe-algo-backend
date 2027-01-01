@@ -88,41 +88,21 @@ func TestOperationLogListEmptyPageIsNotNil(t *testing.T) {
 	}
 }
 
-func TestOperationLogListRejectsInvalidLimit(t *testing.T) {
-	for _, limit := range []int{-1, OperationLogMaxLimit + 1} {
-		_, err := NewOperationLogService(&memLogRepo{}, nil).List(context.Background(), OperationLogQuery{Limit: limit})
-		assertProblem(t, err, 400)
-	}
-}
-
-func TestOperationLogListRejectsInvalidRange(t *testing.T) {
+func TestOperationLogListRejectsInvalidQuery(t *testing.T) {
 	now := time.Date(2026, 12, 9, 0, 0, 0, 0, time.UTC)
 	same := now
 	after := now.Add(time.Hour)
-	for _, tt := range []struct {
-		name string
-		from *time.Time
-		to   *time.Time
-	}{
-		{name: "from equals to", from: &now, to: &same},
-		{name: "from after to", from: &after, to: &now},
-	} {
-		t.Run(tt.name, func(t *testing.T) {
-			_, err := NewOperationLogService(&memLogRepo{}, nil).List(context.Background(),
-				OperationLogQuery{From: tt.from, To: tt.to})
-			assertProblem(t, err, 400)
-		})
-	}
-}
-
-func TestOperationLogListRejectsOverlongFilters(t *testing.T) {
 	tests := []struct {
 		name  string
 		query OperationLogQuery
 	}{
-		{name: "action", query: OperationLogQuery{Action: strings.Repeat("a", 129)}},
-		{name: "target_type", query: OperationLogQuery{TargetType: strings.Repeat("a", 65)}},
-		{name: "target_id", query: OperationLogQuery{TargetID: strings.Repeat("a", 129)}},
+		{name: "limit too small", query: OperationLogQuery{Limit: -1}},
+		{name: "limit too large", query: OperationLogQuery{Limit: OperationLogMaxLimit + 1}},
+		{name: "from equals to", query: OperationLogQuery{From: &now, To: &same}},
+		{name: "from after to", query: OperationLogQuery{From: &after, To: &now}},
+		{name: "action too long", query: OperationLogQuery{Action: strings.Repeat("a", 129)}},
+		{name: "target_type too long", query: OperationLogQuery{TargetType: strings.Repeat("a", 65)}},
+		{name: "target_id too long", query: OperationLogQuery{TargetID: strings.Repeat("a", 129)}},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

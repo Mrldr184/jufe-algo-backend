@@ -1,6 +1,6 @@
 package api_test
 
-// 独立验证（t5）· 名单管理四个端点的 HTTP 契约、权限、幂等与数据库后果。
+// 名单管理四个端点的 HTTP 契约、权限、幂等与数据库后果。
 //
 // 真实二进制（cmd/server serve）+ 真 PostgreSQL + 真会话/CSRF。期望来源：
 //   - private.yaml#getRosterStudents / putRosterStudent / deleteRosterStudent / postRosterClear；
@@ -12,6 +12,7 @@ package api_test
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"strings"
 	"sync"
@@ -68,7 +69,7 @@ type qaRosterAuditRow struct {
 }
 
 // qaRosterClass inserts one ACTIVE class and returns its id.
-func (f *w4PermFixture) qaRosterClass(t *testing.T, classType, name string) string {
+func (f *permFixture) qaRosterClass(t *testing.T, classType, name string) string {
 	t.Helper()
 	id := uuid.NewString()
 	f.exec(t, "INSERT INTO org.classes (id, type, name) VALUES ($1::uuid,$2,$3)", id, classType, name)
@@ -76,7 +77,7 @@ func (f *w4PermFixture) qaRosterClass(t *testing.T, classType, name string) stri
 }
 
 // qaRosterRow inserts one roster row (empty class id -> NULL).
-func (f *w4PermFixture) qaRosterRow(t *testing.T, studentID, name, college, major, adminClass, electiveClass string) {
+func (f *permFixture) qaRosterRow(t *testing.T, studentID, name, college, major, adminClass, electiveClass string) {
 	t.Helper()
 	f.exec(t, `INSERT INTO org.students (student_id, name, college, major, admin_class_id, elective_class_id)
 VALUES ($1,$2,$3,$4,NULLIF($5,'')::uuid,NULLIF($6,'')::uuid)`,
@@ -85,19 +86,19 @@ VALUES ($1,$2,$3,$4,NULLIF($5,'')::uuid,NULLIF($6,'')::uuid)`,
 
 // qaRosterAccount creates the claimed account of one roster student and its
 // membership projection; it returns the user id.
-func (f *w4PermFixture) qaRosterAccount(t *testing.T, studentID, name, username, adminClass, electiveClass string) string {
+func (f *permFixture) qaRosterAccount(t *testing.T, studentID, name, username, adminClass, electiveClass string) string {
 	t.Helper()
 	userID := uuid.NewString()
 	f.exec(t, `INSERT INTO iam.users (id, username, name, role, status, password_hash, password_changed_at, student_id)
 VALUES ($1::uuid,$2,$3,'STUDENT','ACTIVE',$4,now(),$5)`,
-		userID, username, name, computeArgonHash(t, w4PermPassword), studentID)
+		userID, username, name, computeArgonHash(t, permPassword), studentID)
 	f.exec(t, `INSERT INTO org.memberships (user_id, admin_class_id, elective_class_id)
 VALUES ($1::uuid,NULLIF($2,'')::uuid,NULLIF($3,'')::uuid)`, userID, adminClass, electiveClass)
 	return userID
 }
 
 // qaRosterImportLog inserts one historical import log row and returns its id.
-func (f *w4PermFixture) qaRosterImportLog(t *testing.T, kind string) string {
+func (f *permFixture) qaRosterImportLog(t *testing.T, kind string) string {
 	t.Helper()
 	id := uuid.NewString()
 	f.exec(t, `INSERT INTO org.roster_imports (id, kind, file_name, total_rows, inserted_rows, status, uploaded_by)
@@ -106,7 +107,7 @@ VALUES ($1::uuid,$2,'qa-roster.csv',3,3,'SUCCEEDED',$3::uuid)`, id, kind, f.user
 }
 
 // qaCount runs one scalar count.
-func (f *w4PermFixture) qaCount(t *testing.T, query string, args ...any) int {
+func (f *permFixture) qaCount(t *testing.T, query string, args ...any) int {
 	t.Helper()
 	var count int
 	if err := f.conn.QueryRow(context.Background(), query, args...).Scan(&count); err != nil {
@@ -116,7 +117,7 @@ func (f *w4PermFixture) qaCount(t *testing.T, query string, args ...any) int {
 }
 
 // qaNullable reads one nullable uuid column as a string (empty when NULL).
-func (f *w4PermFixture) qaNullable(t *testing.T, query string, args ...any) string {
+func (f *permFixture) qaNullable(t *testing.T, query string, args ...any) string {
 	t.Helper()
 	var value *string
 	if err := f.conn.QueryRow(context.Background(), query, args...).Scan(&value); err != nil {
@@ -128,8 +129,20 @@ func (f *w4PermFixture) qaNullable(t *testing.T, query string, args ...any) stri
 	return *value
 }
 
+// qaExpectCount asserts one scalar count query.
+func (f *permFixture) qaExpectCount(t *testing.T, label, query string, want int, args ...any) {
+	t.Helper()
+	requireCount(t, label, f.qaCount(t, query, args...), want)
+}
+
+// qaExpectNullable asserts one nullable scalar query value.
+func (f *permFixture) qaExpectNullable(t *testing.T, label, query, want string, args ...any) {
+	t.Helper()
+	requireText(t, label, f.qaNullable(t, query, args...), want)
+}
+
 // qaRosterAudits loads one action's rows for one target in insertion order.
-func (f *w4PermFixture) qaRosterAudits(t *testing.T, action, targetID string) []qaRosterAuditRow {
+func (f *permFixture) qaRosterAudits(t *testing.T, action, targetID string) []qaRosterAuditRow {
 	t.Helper()
 	rows, err := f.conn.Query(context.Background(), `
 SELECT actor_name, coalesce(actor_role,''), coalesce(detail::text,'')
@@ -176,10 +189,10 @@ func qaRequireClearResult(t *testing.T, payload []byte, want qaRosterClearResult
 	return got
 }
 
-// TestQARosterClearHTTPBehavior covers permission, dry_run, DETACH / DELETE_ROWS,
+// TestRosterClearHTTPBehavior covers permission, dry_run, DETACH / DELETE_ROWS,
 // idempotency and the real database consequences of 《班级与名单》
-func TestQARosterClearHTTPBehavior(t *testing.T) {
-	f := newW4PermFixture(t)
+func TestRosterClearHTTPBehavior(t *testing.T) {
+	f := newPermFixture(t)
 
 	adminClass := f.qaRosterClass(t, "ADMIN", "QA-CLEAR-A")
 	electiveClass := f.qaRosterClass(t, "ELECTIVE", "QA-CLEAR-E")
@@ -200,83 +213,46 @@ func TestQARosterClearHTTPBehavior(t *testing.T) {
 	// 作用域收窄到本用例的两个班：memberships_cleared 才是可控的确定值（否则会数到夹具用户的归属列）。
 	clearBody := map[string]any{"kind": "ADMIN", "mode": "DETACH", "class_id": adminClass}
 	for _, role := range []string{"assistant", "teacher", "leader"} {
-		resp, payload := f.doAs(t, role, http.MethodPost, "/api/roster-clear", clearBody)
-		requireW4Problem(t, resp, payload, http.StatusForbidden, "PERMISSION_DENIED")
+		f.call(t, role, http.MethodPost, "/api/roster-clear", clearBody, http.StatusForbidden, "PERMISSION_DENIED")
 	}
-	resp, payload := f.doAnonymous(t, http.MethodPost, "/api/roster-clear", clearBody)
-	requireW4Problem(t, resp, payload, http.StatusUnauthorized, "UNAUTHENTICATED")
-	resp, payload = f.doWithoutCSRF(t, "admin", http.MethodPost, "/api/roster-clear", clearBody)
-	requireW4Problem(t, resp, payload, http.StatusForbidden, "CSRF_FAILED")
-	// 浏览同样 ADMIN-only。
-	resp, payload = f.doAs(t, "assistant", http.MethodGet, "/api/roster-students?limit=5", nil)
-	requireW4Problem(t, resp, payload, http.StatusForbidden, "PERMISSION_DENIED")
+	f.call(t, "", http.MethodPost, "/api/roster-clear", clearBody, http.StatusUnauthorized, "UNAUTHENTICATED")
+	resp, payload := f.doWithoutCSRF(t, "admin", http.MethodPost, "/api/roster-clear", clearBody)
+	requireProblem(t, resp, payload, http.StatusForbidden, "CSRF_FAILED")
+	f.call(t, "assistant", http.MethodGet, "/api/roster-students?limit=5", nil, http.StatusForbidden, "PERMISSION_DENIED")
 
 	// dry_run：只统计不写库（名单、归属、审计都不动）。
-	resp, payload = f.doAs(t, "admin", http.MethodPost, "/api/roster-clear",
-		map[string]any{"kind": "ADMIN", "mode": "DETACH", "class_id": adminClass, "dry_run": true})
-	requireW4Status(t, resp, payload, http.StatusOK)
+	_, payload = f.call(t, "admin", http.MethodPost, "/api/roster-clear",
+		map[string]any{"kind": "ADMIN", "mode": "DETACH", "class_id": adminClass, "dry_run": true}, http.StatusOK, "")
 	qaRequireClearResult(t, payload, qaRosterClearResult{
 		Scope:  qaRosterClearScope{Kind: "ADMIN", ClassID: &adminClass},
 		DryRun: true, MatchedRows: 2, DetachedRows: 1, DeletedRows: 1, MembershipsCleared: 2, ClaimedRows: 2,
 	})
-	if got := f.qaCount(t, "SELECT count(*) FROM org.students"); got != 3 {
-		t.Fatalf("students after dry run = %d, want 3 (no write)", got)
-	}
-	if got := f.qaNullable(t, "SELECT admin_class_id::text FROM org.memberships WHERE user_id=$1::uuid", u1); got != adminClass {
-		t.Fatalf("u1 admin class after dry run = %q, want %q", got, adminClass)
-	}
-	if rows := f.qaRosterAudits(t, "admin.roster.clear", adminClass); len(rows) != 0 {
-		t.Fatalf("dry run wrote %d audit rows, want 0 (只统计不写库)", len(rows))
-	}
+	f.qaExpectCount(t, "students after dry run", "SELECT count(*) FROM org.students", 3)
+	f.qaExpectNullable(t, "u1 admin class after dry run", "SELECT admin_class_id::text FROM org.memberships WHERE user_id=$1::uuid", adminClass, u1)
+	requireCount(t, "dry run audit rows", len(f.qaRosterAudits(t, "admin.roster.clear", adminClass)), 0)
 
 	// 真执行 DETACH：s1 保留行并摘列；s2 只剩这一列 → 物理删除；s3 不在 ADMIN 作用域。
-	resp, payload = f.doAs(t, "admin", http.MethodPost, "/api/roster-clear", clearBody)
-	requireW4Status(t, resp, payload, http.StatusOK)
+	_, payload = f.call(t, "admin", http.MethodPost, "/api/roster-clear", clearBody, http.StatusOK, "")
 	qaRequireClearResult(t, payload, qaRosterClearResult{
 		Scope:       qaRosterClearScope{Kind: "ADMIN", ClassID: &adminClass},
 		MatchedRows: 2, DetachedRows: 1, DeletedRows: 1, MembershipsCleared: 2, ClaimedRows: 2,
 	})
-	if got := f.qaNullable(t, "SELECT admin_class_id::text FROM org.students WHERE student_id='2205910001'"); got != "" {
-		t.Fatalf("s1 admin class after DETACH = %q, want NULL", got)
-	}
-	if got := f.qaNullable(t, "SELECT elective_class_id::text FROM org.students WHERE student_id='2205910001'"); got != electiveClass {
-		t.Fatalf("s1 elective class after DETACH = %q, want %q (other column untouched)", got, electiveClass)
-	}
-	if got := f.qaCount(t, "SELECT count(*) FROM org.students WHERE student_id='2205910002'"); got != 0 {
-		t.Fatalf("s2 still exists: a row without any class violates ck_students_has_class")
-	}
-	if got := f.qaNullable(t, "SELECT elective_class_id::text FROM org.students WHERE student_id='2205910003'"); got != electiveClass {
-		t.Fatalf("s3 (elective-only) = %q, want untouched %q", got, electiveClass)
-	}
+	f.qaExpectNullable(t, "s1 admin class after DETACH", "SELECT admin_class_id::text FROM org.students WHERE student_id='2205910001'", "")
+	f.qaExpectNullable(t, "s1 elective class after DETACH", "SELECT elective_class_id::text FROM org.students WHERE student_id='2205910001'", electiveClass)
+	f.qaExpectCount(t, "s2 rows after DETACH", "SELECT count(*) FROM org.students WHERE student_id='2205910002'", 0)
+	f.qaExpectNullable(t, "s3 elective class after DETACH", "SELECT elective_class_id::text FROM org.students WHERE student_id='2205910003'", electiveClass)
 	// memberships 行保留、只清对应列；账号不删。
-	if got := f.qaNullable(t, "SELECT admin_class_id::text FROM org.memberships WHERE user_id=$1::uuid", u1); got != "" {
-		t.Fatalf("u1 admin class = %q, want NULL", got)
-	}
-	if got := f.qaNullable(t, "SELECT elective_class_id::text FROM org.memberships WHERE user_id=$1::uuid", u1); got != electiveClass {
-		t.Fatalf("u1 elective class = %q, want %q", got, electiveClass)
-	}
-	if got := f.qaNullable(t, "SELECT admin_class_id::text FROM org.memberships WHERE user_id=$1::uuid", u2); got != "" {
-		t.Fatalf("u2 admin class = %q, want NULL", got)
-	}
+	f.qaExpectNullable(t, "u1 admin class", "SELECT admin_class_id::text FROM org.memberships WHERE user_id=$1::uuid", "", u1)
+	f.qaExpectNullable(t, "u1 elective class", "SELECT elective_class_id::text FROM org.memberships WHERE user_id=$1::uuid", electiveClass, u1)
+	f.qaExpectNullable(t, "u2 admin class", "SELECT admin_class_id::text FROM org.memberships WHERE user_id=$1::uuid", "", u2)
 	// 班级 / 导入日志 / 账号：0 行改动（《班级与名单》「破坏性边界」）。
-	if got := f.qaCount(t, "SELECT count(*) FROM org.classes"); got != classesBefore {
-		t.Fatalf("classes = %d, want %d (clear never creates, deletes or archives a class)", got, classesBefore)
-	}
-	if got := f.qaCount(t, "SELECT count(*) FROM org.classes WHERE id IN ($1::uuid,$2::uuid) AND status='ACTIVE'",
-		adminClass, electiveClass); got != 2 {
-		t.Fatalf("cleared classes are no longer ACTIVE (%d/2)", got)
-	}
-	if got := f.qaCount(t, "SELECT count(*) FROM org.roster_imports WHERE id=$1::uuid", importLog); got != 1 {
-		t.Fatalf("import log row missing after clear")
-	}
-	if got := f.qaCount(t, "SELECT count(*) FROM iam.users"); got != usersBefore {
-		t.Fatalf("iam.users = %d, want %d (accounts survive)", got, usersBefore)
-	}
+	f.qaExpectCount(t, "classes", "SELECT count(*) FROM org.classes", classesBefore)
+	f.qaExpectCount(t, "cleared classes still ACTIVE", "SELECT count(*) FROM org.classes WHERE id IN ($1::uuid,$2::uuid) AND status='ACTIVE'", 2, adminClass, electiveClass)
+	f.qaExpectCount(t, "import log", "SELECT count(*) FROM org.roster_imports WHERE id=$1::uuid", 1, importLog)
+	f.qaExpectCount(t, "iam users", "SELECT count(*) FROM iam.users", usersBefore)
 	// 一次请求一条审计，target=本次作用域（班级 id），detail 不含姓名。
 	audits := f.qaRosterAudits(t, "admin.roster.clear", adminClass)
-	if len(audits) != 1 {
-		t.Fatalf("admin.roster.clear rows = %d, want 1", len(audits))
-	}
+	requireCount(t, "admin.roster.clear rows", len(audits), 1)
 	if audits[0].ActorRole != "ADMIN" || audits[0].ActorName == "" {
 		t.Fatalf("audit attribution = %+v", audits[0])
 	}
@@ -294,88 +270,62 @@ func TestQARosterClearHTTPBehavior(t *testing.T) {
 	}
 
 	// 幂等：重复调用 200 + 全 0，并再写一条审计（一次请求一条）。
-	resp, payload = f.doAs(t, "admin", http.MethodPost, "/api/roster-clear", clearBody)
-	requireW4Status(t, resp, payload, http.StatusOK)
+	_, payload = f.call(t, "admin", http.MethodPost, "/api/roster-clear", clearBody, http.StatusOK, "")
 	qaRequireClearResult(t, payload, qaRosterClearResult{Scope: qaRosterClearScope{Kind: "ADMIN", ClassID: &adminClass}})
-	if got := len(f.qaRosterAudits(t, "admin.roster.clear", adminClass)); got != 2 {
-		t.Fatalf("cleanup audits = %d, want 2 (one per request)", got)
-	}
+	requireCount(t, "cleanup audits", len(f.qaRosterAudits(t, "admin.roster.clear", adminClass)), 2)
 
 	// DELETE_ROWS：选课班列上的 s1/s3 直接删行，已认领账号的 memberships 两列清空。
-	resp, payload = f.doAs(t, "admin", http.MethodPost, "/api/roster-clear",
-		map[string]any{"kind": "ELECTIVE", "mode": "DELETE_ROWS"})
-	requireW4Status(t, resp, payload, http.StatusOK)
+	_, payload = f.call(t, "admin", http.MethodPost, "/api/roster-clear",
+		map[string]any{"kind": "ELECTIVE", "mode": "DELETE_ROWS"}, http.StatusOK, "")
 	qaRequireClearResult(t, payload, qaRosterClearResult{
 		Scope:       qaRosterClearScope{Kind: "ELECTIVE"},
 		MatchedRows: 2, DetachedRows: 0, DeletedRows: 2, MembershipsCleared: 1, ClaimedRows: 1,
 	})
-	if got := f.qaCount(t, "SELECT count(*) FROM org.students"); got != 0 {
-		t.Fatalf("students after DELETE_ROWS = %d, want 0", got)
-	}
-	if got := f.qaNullable(t, "SELECT admin_class_id::text FROM org.memberships WHERE user_id=$1::uuid", u1); got != "" {
-		t.Fatalf("u1 admin class = %q, want NULL", got)
-	}
-	if got := f.qaCount(t, "SELECT count(*) FROM iam.users WHERE id=$1::uuid", u1); got != 1 {
-		t.Fatalf("u1 account deleted: accounts must survive a roster cleanup")
-	}
+	f.qaExpectCount(t, "students after DELETE_ROWS", "SELECT count(*) FROM org.students", 0)
+	f.qaExpectNullable(t, "u1 admin class after DELETE_ROWS", "SELECT admin_class_id::text FROM org.memberships WHERE user_id=$1::uuid", "", u1)
+	f.qaExpectCount(t, "u1 account after DELETE_ROWS", "SELECT count(*) FROM iam.users WHERE id=$1::uuid", 1, u1)
 }
 
-// TestQARosterClearHTTPPreconditions covers the 400/404/409/422 boundary of 《班级与名单》
-func TestQARosterClearHTTPPreconditions(t *testing.T) {
-	f := newW4PermFixture(t)
+// TestRosterClearHTTPPreconditions covers the 400/404/409/422 boundary of 《班级与名单》
+func TestRosterClearHTTPPreconditions(t *testing.T) {
+	f := newPermFixture(t)
 
 	adminClass := f.qaRosterClass(t, "ADMIN", "QA-PRE-A")
 	electiveClass := f.qaRosterClass(t, "ELECTIVE", "QA-PRE-E")
 	archivedClass := f.qaRosterClass(t, "ADMIN", "QA-PRE-OLD")
 	f.exec(t, "UPDATE org.classes SET status='ARCHIVED' WHERE id=$1::uuid", archivedClass)
 
-	cases := []struct {
-		name   string
-		body   map[string]any
-		status int
-		code   string
-	}{
-		{"archived class", map[string]any{"kind": "ADMIN", "mode": "DETACH", "class_id": archivedClass},
-			http.StatusConflict, "FAILED_PRECONDITION"},
-		{"unknown class", map[string]any{"kind": "ADMIN", "mode": "DETACH", "class_id": uuid.NewString()},
-			http.StatusNotFound, "NOT_FOUND"},
-		{"kind/class mismatch", map[string]any{"kind": "ADMIN", "mode": "DETACH", "class_id": electiveClass},
-			http.StatusUnprocessableEntity, "UNPROCESSABLE"},
-		{"blank keyword", map[string]any{"kind": "ADMIN", "mode": "DETACH", "keyword": "   "},
-			http.StatusBadRequest, "INVALID_ARGUMENT"},
-		{"unknown kind", map[string]any{"kind": "ALL", "mode": "DETACH"},
-			http.StatusBadRequest, "INVALID_ARGUMENT"},
-		{"unknown mode", map[string]any{"kind": "ADMIN", "mode": "REPLACE"},
-			http.StatusBadRequest, "INVALID_ARGUMENT"},
-		{"missing mode", map[string]any{"kind": "ADMIN"},
-			http.StatusBadRequest, "INVALID_ARGUMENT"},
-		{"undeclared member", map[string]any{"kind": "ADMIN", "mode": "DETACH", "scope": "ALL"},
-			http.StatusBadRequest, "INVALID_ARGUMENT"},
-	}
-	for _, testCase := range cases {
-		resp, payload := f.doAs(t, "admin", http.MethodPost, "/api/roster-clear", testCase.body)
-		requireW4Problem(t, resp, payload, testCase.status, testCase.code)
-	}
+	f.checkCases(t, []permCase{
+		{"archived class", "admin", http.MethodPost, "/api/roster-clear",
+			map[string]any{"kind": "ADMIN", "mode": "DETACH", "class_id": archivedClass}, http.StatusConflict, "FAILED_PRECONDITION"},
+		{"unknown class", "admin", http.MethodPost, "/api/roster-clear",
+			map[string]any{"kind": "ADMIN", "mode": "DETACH", "class_id": uuid.NewString()}, http.StatusNotFound, "NOT_FOUND"},
+		{"kind/class mismatch", "admin", http.MethodPost, "/api/roster-clear",
+			map[string]any{"kind": "ADMIN", "mode": "DETACH", "class_id": electiveClass}, http.StatusUnprocessableEntity, "UNPROCESSABLE"},
+		{"blank keyword", "admin", http.MethodPost, "/api/roster-clear",
+			map[string]any{"kind": "ADMIN", "mode": "DETACH", "keyword": "   "}, http.StatusBadRequest, "INVALID_ARGUMENT"},
+		{"unknown kind", "admin", http.MethodPost, "/api/roster-clear",
+			map[string]any{"kind": "ALL", "mode": "DETACH"}, http.StatusBadRequest, "INVALID_ARGUMENT"},
+		{"unknown mode", "admin", http.MethodPost, "/api/roster-clear",
+			map[string]any{"kind": "ADMIN", "mode": "REPLACE"}, http.StatusBadRequest, "INVALID_ARGUMENT"},
+		{"missing mode", "admin", http.MethodPost, "/api/roster-clear",
+			map[string]any{"kind": "ADMIN"}, http.StatusBadRequest, "INVALID_ARGUMENT"},
+		{"undeclared member", "admin", http.MethodPost, "/api/roster-clear",
+			map[string]any{"kind": "ADMIN", "mode": "DETACH", "scope": "ALL"}, http.StatusBadRequest, "INVALID_ARGUMENT"},
+	})
 	// 被拒绝的请求零副作用、零审计。
-	if got := f.qaCount(t, "SELECT count(*) FROM org.students"); got != 0 {
-		t.Fatalf("students after rejected clears = %d, want 0", got)
-	}
-	if got := f.qaCount(t, "SELECT count(*) FROM ops.operation_logs WHERE action='admin.roster.clear'"); got != 0 {
-		t.Fatalf("rejected clears wrote %d audit rows, want 0", got)
-	}
+	f.qaExpectCount(t, "students after rejected clears", "SELECT count(*) FROM org.students", 0)
+	f.qaExpectCount(t, "rejected clear audits", "SELECT count(*) FROM ops.operation_logs WHERE action='admin.roster.clear'", 0)
 	// 归档班仍存在（409 是「状态不允许」，不是「不存在」）：直接查库确认它是 ARCHIVED。
-	if got := f.qaNullable(t, "SELECT status FROM org.classes WHERE id=$1::uuid", archivedClass); got != "ARCHIVED" {
-		t.Fatalf("archived class status = %q, want ARCHIVED", got)
-	}
+	f.qaExpectNullable(t, "archived class status", "SELECT status FROM org.classes WHERE id=$1::uuid", "ARCHIVED", archivedClass)
 	// 同一作用域换成在办班：请求本身合法（200 + 全 0），证明拒绝来自数据而不是语法。
-	resp, payload := f.doAs(t, "admin", http.MethodPost, "/api/roster-clear",
-		map[string]any{"kind": "ADMIN", "mode": "DETACH", "class_id": adminClass})
-	requireW4Status(t, resp, payload, http.StatusOK)
+	f.call(t, "admin", http.MethodPost, "/api/roster-clear",
+		map[string]any{"kind": "ADMIN", "mode": "DETACH", "class_id": adminClass}, http.StatusOK, "")
 }
 
-// TestQARosterStudentsBrowseHTTP covers the admin browse page (《班级与名单》).
-func TestQARosterStudentsBrowseHTTP(t *testing.T) {
-	f := newW4PermFixture(t)
+// TestRosterStudentsBrowseHTTP covers the admin browse page (《班级与名单》).
+func TestRosterStudentsBrowseHTTP(t *testing.T) {
+	f := newPermFixture(t)
 	doc := qaE2ESpec(t)
 
 	adminClass := f.qaRosterClass(t, "ADMIN", "QA-LIST-A")
@@ -385,8 +335,7 @@ func TestQARosterStudentsBrowseHTTP(t *testing.T) {
 	f.qaRosterRow(t, "2205920003", "丙三", "", "", "", electiveClass)
 	f.qaRosterAccount(t, "2205920001", "甲一", "qa_list_u1", adminClass, electiveClass)
 
-	resp, payload := f.doAs(t, "admin", http.MethodGet, "/api/roster-students?limit=20", nil)
-	requireW4Status(t, resp, payload, http.StatusOK)
+	resp, payload := f.call(t, "admin", http.MethodGet, "/api/roster-students?limit=20", nil, http.StatusOK, "")
 	if err := contractkit.CheckResponse(doc, "getRosterStudents", http.StatusOK, resp.Header, payload); err != nil {
 		t.Fatalf("real roster page violates the contract: %v", err)
 	}
@@ -413,14 +362,10 @@ func TestQARosterStudentsBrowseHTTP(t *testing.T) {
 	if err := json.Unmarshal(payload, &page); err != nil {
 		t.Fatalf("decode roster page: %v (%s)", err, payload)
 	}
-	if len(page.Items) != 3 {
-		t.Fatalf("items = %d, want 3", len(page.Items))
-	}
+	requireCount(t, "items", len(page.Items), 3)
 	// 固定 student_id 升序（keyset）。
 	for index, want := range []string{"2205920001", "2205920002", "2205920003"} {
-		if page.Items[index].StudentID != want {
-			t.Fatalf("items[%d] = %s, want %s (student_id ASC)", index, page.Items[index].StudentID, want)
-		}
+		requireText(t, fmt.Sprintf("items[%d].student_id", index), page.Items[index].StudentID, want)
 	}
 	first := page.Items[0]
 	if !first.Claimed || first.Account == nil || first.Account.Username != "qa_list_u1" {
@@ -441,8 +386,7 @@ func TestQARosterStudentsBrowseHTTP(t *testing.T) {
 		{"kind=ADMIN", 2}, {"kind=ELECTIVE", 2}, {"keyword=乙二", 1},
 		{"keyword=2205920003", 1}, {"class_id=" + adminClass, 2}, {"class_id=" + electiveClass, 2},
 	} {
-		resp, payload := f.doAs(t, "admin", http.MethodGet, "/api/roster-students?"+probe.query, nil)
-		requireW4Status(t, resp, payload, http.StatusOK)
+		_, payload := f.call(t, "admin", http.MethodGet, "/api/roster-students?"+probe.query, nil, http.StatusOK, "")
 		var filtered struct {
 			Items []struct {
 				StudentID string `json:"student_id"`
@@ -451,13 +395,10 @@ func TestQARosterStudentsBrowseHTTP(t *testing.T) {
 		if err := json.Unmarshal(payload, &filtered); err != nil {
 			t.Fatalf("%s: decode: %v", probe.query, err)
 		}
-		if len(filtered.Items) != probe.want {
-			t.Fatalf("%s returned %d items, want %d (%s)", probe.query, len(filtered.Items), probe.want, payload)
-		}
+		requireCount(t, probe.query, len(filtered.Items), probe.want)
 	}
 	// keyword 是学号前缀或姓名包含：前缀不得命中别的学号。
-	resp, payload = f.doAs(t, "admin", http.MethodGet, "/api/roster-students?keyword=22059200", nil)
-	requireW4Status(t, resp, payload, http.StatusOK)
+	_, payload = f.call(t, "admin", http.MethodGet, "/api/roster-students?keyword=22059200", nil, http.StatusOK, "")
 	var prefixPage struct {
 		Items []struct {
 			StudentID string `json:"student_id"`
@@ -467,26 +408,21 @@ func TestQARosterStudentsBrowseHTTP(t *testing.T) {
 	if err := json.Unmarshal(payload, &prefixPage); err != nil {
 		t.Fatalf("decode prefix page: %v", err)
 	}
-	if len(prefixPage.Items) != 3 {
-		t.Fatalf("prefix keyword matched %d rows, want 3", len(prefixPage.Items))
-	}
+	requireCount(t, "prefix keyword rows", len(prefixPage.Items), 3)
 
 	// 错误边界：班级缺失 404、类型不符 422、limit 越界 400、游标非法 400、空白 keyword 400。
-	resp, payload = f.doAs(t, "admin", http.MethodGet, "/api/roster-students?class_id="+uuid.NewString(), nil)
-	requireW4Problem(t, resp, payload, http.StatusNotFound, "NOT_FOUND")
-	resp, payload = f.doAs(t, "admin", http.MethodGet, "/api/roster-students?kind=ADMIN&class_id="+electiveClass, nil)
-	requireW4Problem(t, resp, payload, http.StatusUnprocessableEntity, "UNPROCESSABLE")
-	resp, payload = f.doAs(t, "admin", http.MethodGet, "/api/roster-students?limit=101", nil)
-	requireW4Problem(t, resp, payload, http.StatusBadRequest, "INVALID_ARGUMENT")
-	resp, payload = f.doAs(t, "admin", http.MethodGet, "/api/roster-students?cursor=not-base64", nil)
-	requireW4Problem(t, resp, payload, http.StatusBadRequest, "INVALID_ARGUMENT")
-	resp, payload = f.doAs(t, "admin", http.MethodGet, "/api/roster-students?keyword=%20%20", nil)
-	requireW4Problem(t, resp, payload, http.StatusBadRequest, "INVALID_ARGUMENT")
+	f.checkCases(t, []permCase{
+		{"missing class", "admin", http.MethodGet, "/api/roster-students?class_id=" + uuid.NewString(), nil, http.StatusNotFound, "NOT_FOUND"},
+		{"kind/class mismatch", "admin", http.MethodGet, "/api/roster-students?kind=ADMIN&class_id=" + electiveClass, nil, http.StatusUnprocessableEntity, "UNPROCESSABLE"},
+		{"limit too large", "admin", http.MethodGet, "/api/roster-students?limit=101", nil, http.StatusBadRequest, "INVALID_ARGUMENT"},
+		{"bad cursor", "admin", http.MethodGet, "/api/roster-students?cursor=not-base64", nil, http.StatusBadRequest, "INVALID_ARGUMENT"},
+		{"blank keyword", "admin", http.MethodGet, "/api/roster-students?keyword=%20%20", nil, http.StatusBadRequest, "INVALID_ARGUMENT"},
+	})
 }
 
-// TestQARosterStudentEditAndDeleteHTTP covers PUT/DELETE one roster row (《班级与名单》).
-func TestQARosterStudentEditAndDeleteHTTP(t *testing.T) {
-	f := newW4PermFixture(t)
+// TestRosterStudentEditAndDeleteHTTP covers PUT/DELETE one roster row (《班级与名单》).
+func TestRosterStudentEditAndDeleteHTTP(t *testing.T) {
+	f := newPermFixture(t)
 	doc := qaE2ESpec(t)
 
 	adminClass := f.qaRosterClass(t, "ADMIN", "QA-EDIT-A")
@@ -502,8 +438,7 @@ func TestQARosterStudentEditAndDeleteHTTP(t *testing.T) {
 		"name": "甲一改", "college": "信息学院", "major": "软件工程",
 		"admin_class_id": adminClass, "elective_class_id": electiveClass,
 	}
-	resp, payload := f.doAs(t, "admin", http.MethodPut, "/api/roster-students/2205930001", body)
-	requireW4Status(t, resp, payload, http.StatusOK)
+	resp, payload := f.call(t, "admin", http.MethodPut, "/api/roster-students/2205930001", body, http.StatusOK, "")
 	if err := contractkit.CheckResponse(doc, "putRosterStudent", http.StatusOK, resp.Header, payload); err != nil {
 		t.Fatalf("real PUT response violates RosterStudent: %v", err)
 	}
@@ -521,86 +456,50 @@ func TestQARosterStudentEditAndDeleteHTTP(t *testing.T) {
 		updated.Major != "软件工程" || !updated.Claimed {
 		t.Fatalf("PUT body = %+v", updated)
 	}
-	if got := f.qaNullable(t, "SELECT name FROM iam.users WHERE id=$1::uuid", claimedUser); got != "甲一改" {
-		t.Fatalf("iam.users.name = %q, want the roster name (名单是姓名的唯一来源)", got)
-	}
-	if got := f.qaNullable(t, "SELECT admin_class_id::text FROM org.memberships WHERE user_id=$1::uuid", claimedUser); got != adminClass {
-		t.Fatalf("membership admin class = %q, want %q", got, adminClass)
-	}
-	if got := f.qaNullable(t, "SELECT elective_class_id::text FROM org.memberships WHERE user_id=$1::uuid", claimedUser); got != electiveClass {
-		t.Fatalf("membership elective class = %q, want %q", got, electiveClass)
-	}
+	f.qaExpectNullable(t, "iam.users.name", "SELECT name FROM iam.users WHERE id=$1::uuid", "甲一改", claimedUser)
+	f.qaExpectNullable(t, "membership admin class", "SELECT admin_class_id::text FROM org.memberships WHERE user_id=$1::uuid", adminClass, claimedUser)
+	f.qaExpectNullable(t, "membership elective class", "SELECT elective_class_id::text FROM org.memberships WHERE user_id=$1::uuid", electiveClass, claimedUser)
 	// 幂等：同一请求体重复提交结果不变（不会再造出第二行/第二个账号）。
-	resp, payload = f.doAs(t, "admin", http.MethodPut, "/api/roster-students/2205930001", body)
-	requireW4Status(t, resp, payload, http.StatusOK)
-	if got := f.qaCount(t, "SELECT count(*) FROM org.students WHERE student_id='2205930001'"); got != 1 {
-		t.Fatalf("students rows = %d, want 1", got)
-	}
+	f.call(t, "admin", http.MethodPut, "/api/roster-students/2205930001", body, http.StatusOK, "")
+	f.qaExpectCount(t, "students rows", "SELECT count(*) FROM org.students WHERE student_id='2205930001'", 1)
 	audits := f.qaRosterAudits(t, "admin.roster.student.update", "2205930001")
-	if len(audits) != 2 {
-		t.Fatalf("admin.roster.student.update rows = %d, want 2 (one per request)", len(audits))
-	}
+	requireCount(t, "admin.roster.student.update rows", len(audits), 2)
 	if !strings.Contains(audits[0].Detail, "name") || !strings.Contains(audits[0].Detail, "name_synced") {
 		t.Fatalf("update audit detail = %s, want changed fields and name_synced", audits[0].Detail)
 	}
 
 	// 校验边界：两列同 null 422、缺必填 400、学号字段 400、归档班 422、未知学号 404。
-	resp, payload = f.doAs(t, "admin", http.MethodPut, "/api/roster-students/2205930001", map[string]any{
-		"name": "甲一改", "college": "", "major": "", "admin_class_id": nil, "elective_class_id": nil,
-	})
-	requireW4Problem(t, resp, payload, http.StatusUnprocessableEntity, "UNPROCESSABLE")
-	resp, payload = f.doAs(t, "admin", http.MethodPut, "/api/roster-students/2205930001", map[string]any{
-		"name": "甲一改", "college": "", "major": "", "elective_class_id": electiveClass,
-	})
-	requireW4Problem(t, resp, payload, http.StatusBadRequest, "INVALID_ARGUMENT")
-	resp, payload = f.doAs(t, "admin", http.MethodPut, "/api/roster-students/2205930001", map[string]any{
-		"name": "甲一改", "college": "", "major": "", "admin_class_id": adminClass,
-		"elective_class_id": electiveClass, "student_id": "2205930002",
-	})
-	requireW4Problem(t, resp, payload, http.StatusBadRequest, "INVALID_ARGUMENT")
-	resp, payload = f.doAs(t, "admin", http.MethodPut, "/api/roster-students/2205930001", map[string]any{
-		"name": "甲一改", "college": "", "major": "", "admin_class_id": adminClass,
-		"elective_class_id": archivedElective,
-	})
-	requireW4Problem(t, resp, payload, http.StatusUnprocessableEntity, "UNPROCESSABLE")
-	resp, payload = f.doAs(t, "admin", http.MethodPut, "/api/roster-students/2205939999", body)
-	requireW4Problem(t, resp, payload, http.StatusNotFound, "NOT_FOUND")
-	resp, payload = f.doAs(t, "assistant", http.MethodPut, "/api/roster-students/2205930001", body)
-	requireW4Problem(t, resp, payload, http.StatusForbidden, "PERMISSION_DENIED")
-	// 失败请求不半写：姓名/归属保持上一轮成功编辑的结果。
-	if got := f.qaNullable(t, "SELECT name FROM org.students WHERE student_id='2205930001'"); got != "甲一改" {
-		t.Fatalf("roster name after rejected edits = %q, want 甲一改", got)
+	for _, tc := range []struct {
+		name   string
+		body   map[string]any
+		status int
+		code   string
+	}{
+		{"both class ids null", map[string]any{"name": "甲一改", "college": "", "major": "", "admin_class_id": nil, "elective_class_id": nil}, http.StatusUnprocessableEntity, "UNPROCESSABLE"},
+		{"missing admin class id", map[string]any{"name": "甲一改", "college": "", "major": "", "elective_class_id": electiveClass}, http.StatusBadRequest, "INVALID_ARGUMENT"},
+		{"student_id in body", map[string]any{"name": "甲一改", "college": "", "major": "", "admin_class_id": adminClass, "elective_class_id": electiveClass, "student_id": "2205930002"}, http.StatusBadRequest, "INVALID_ARGUMENT"},
+		{"archived elective class", map[string]any{"name": "甲一改", "college": "", "major": "", "admin_class_id": adminClass, "elective_class_id": archivedElective}, http.StatusUnprocessableEntity, "UNPROCESSABLE"},
+	} {
+		f.call(t, "admin", http.MethodPut, "/api/roster-students/2205930001", tc.body, tc.status, tc.code)
 	}
+	f.call(t, "admin", http.MethodPut, "/api/roster-students/2205939999", body, http.StatusNotFound, "NOT_FOUND")
+	f.call(t, "assistant", http.MethodPut, "/api/roster-students/2205930001", body, http.StatusForbidden, "PERMISSION_DENIED")
+	// 失败请求不半写：姓名/归属保持上一轮成功编辑的结果。
+	f.qaExpectNullable(t, "roster name after rejected edits", "SELECT name FROM org.students WHERE student_id='2205930001'", "甲一改")
 
 	// 单行删除：未认领 204；已认领 204 且账号保留、memberships 两列清空。
-	resp, payload = f.doAs(t, "admin", http.MethodDelete, "/api/roster-students/2205930002", nil)
-	requireW4Status(t, resp, payload, http.StatusNoContent)
+	_, payload = f.call(t, "admin", http.MethodDelete, "/api/roster-students/2205930002", nil, http.StatusNoContent, "")
 	if len(payload) != 0 {
 		t.Fatalf("DELETE 204 must have an empty body, got %q", payload)
 	}
-	if got := f.qaCount(t, "SELECT count(*) FROM org.students WHERE student_id='2205930002'"); got != 0 {
-		t.Fatalf("unclaimed roster row still exists")
-	}
-	resp, payload = f.doAs(t, "admin", http.MethodDelete, "/api/roster-students/2205930002", nil)
-	requireW4Problem(t, resp, payload, http.StatusNotFound, "NOT_FOUND")
+	f.qaExpectCount(t, "unclaimed roster rows", "SELECT count(*) FROM org.students WHERE student_id='2205930002'", 0)
+	f.call(t, "admin", http.MethodDelete, "/api/roster-students/2205930002", nil, http.StatusNotFound, "NOT_FOUND")
 
-	resp, payload = f.doAs(t, "admin", http.MethodDelete, "/api/roster-students/2205930001", nil)
-	requireW4Status(t, resp, payload, http.StatusNoContent)
-	if got := f.qaCount(t, "SELECT count(*) FROM org.students WHERE student_id='2205930001'"); got != 0 {
-		t.Fatalf("claimed roster row still exists")
-	}
-	if got := f.qaCount(t, "SELECT count(*) FROM iam.users WHERE id=$1::uuid", claimedUser); got != 1 {
-		t.Fatalf("claimed account deleted: 账号必须保留（《班级与名单》）")
-	}
-	if got := f.qaNullable(t, "SELECT admin_class_id::text FROM org.memberships WHERE user_id=$1::uuid", claimedUser); got != "" {
-		t.Fatalf("membership admin class = %q, want NULL", got)
-	}
-	if got := f.qaNullable(t, "SELECT elective_class_id::text FROM org.memberships WHERE user_id=$1::uuid", claimedUser); got != "" {
-		t.Fatalf("membership elective class = %q, want NULL", got)
-	}
-	if got := len(f.qaRosterAudits(t, "admin.roster.student.delete", "2205930001")); got != 1 {
-		t.Fatalf("delete audit rows = %d, want 1", got)
-	}
-	resp, payload = f.doAs(t, "assistant", http.MethodDelete, "/api/roster-students/2205930001", nil)
-	requireW4Problem(t, resp, payload, http.StatusForbidden, "PERMISSION_DENIED")
+	f.call(t, "admin", http.MethodDelete, "/api/roster-students/2205930001", nil, http.StatusNoContent, "")
+	f.qaExpectCount(t, "claimed roster rows", "SELECT count(*) FROM org.students WHERE student_id='2205930001'", 0)
+	f.qaExpectCount(t, "claimed account survives", "SELECT count(*) FROM iam.users WHERE id=$1::uuid", 1, claimedUser)
+	f.qaExpectNullable(t, "membership admin class after delete", "SELECT admin_class_id::text FROM org.memberships WHERE user_id=$1::uuid", "", claimedUser)
+	f.qaExpectNullable(t, "membership elective class after delete", "SELECT elective_class_id::text FROM org.memberships WHERE user_id=$1::uuid", "", claimedUser)
+	requireCount(t, "delete audit rows", len(f.qaRosterAudits(t, "admin.roster.student.delete", "2205930001")), 1)
+	f.call(t, "assistant", http.MethodDelete, "/api/roster-students/2205930001", nil, http.StatusForbidden, "PERMISSION_DENIED")
 }

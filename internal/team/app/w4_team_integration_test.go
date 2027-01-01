@@ -2,8 +2,8 @@
 
 package app_test
 
-// W4 独立测试（C1）· TEAM 建队/一人一队/队名/pending/审批/容量/成员治理
-// （06 W4-07；《团队》~3；《数据长什么样》）。
+// TEAM 建队/一人一队/队名/pending/审批/容量/成员治理
+// （《团队》~3；《数据长什么样》）。
 //
 // 全部走真 PG + 真行锁；并发用例用 WaitGroup + channel gate，不 sleep。
 
@@ -19,7 +19,6 @@ import (
 	teamdomain "jufe-algo/internal/team/internal/domain"
 )
 
-// TestW4TeamCreateAndOneTeamPerUser covers T-C01/C02.
 func TestW4TeamCreateAndOneTeamPerUser(t *testing.T) {
 	stack := newTeamStack(t, time.Date(2026, 3, 10, 12, 0, 0, 0, time.UTC))
 	ctx := context.Background()
@@ -67,7 +66,6 @@ func TestW4TeamCreateAndOneTeamPerUser(t *testing.T) {
 	}
 }
 
-// TestW4TeamNameUniqueCaseInsensitive covers T-C03.
 func TestW4TeamNameUniqueCaseInsensitive(t *testing.T) {
 	stack := newTeamStack(t, time.Date(2026, 3, 10, 12, 0, 0, 0, time.UTC))
 	ctx := context.Background()
@@ -98,7 +96,7 @@ func TestW4TeamNameUniqueCaseInsensitive(t *testing.T) {
 	}
 }
 
-// TestW4TeamApplicationLifecycle covers T-C04/C06 (pending unique, reject then
+// TestW4TeamApplicationLifecycle covers (pending unique, reject then
 // reapply, approve cancels other pending, applicant reason preserved).
 func TestW4TeamApplicationLifecycle(t *testing.T) {
 	stack := newTeamStack(t, time.Date(2026, 3, 10, 12, 0, 0, 0, time.UTC))
@@ -189,7 +187,7 @@ func TestW4TeamApplicationLifecycle(t *testing.T) {
 // domain.MaxMembers, so mutating the constant cannot turn every assertion green.
 const w4TeamMaxMembersLiteral = 10
 
-// TestW4TeamReviewCapacity covers T-C07 (concurrent approvals with real row locks).
+// TestW4TeamReviewCapacity covers concurrent approvals with real row locks.
 func TestW4TeamReviewCapacity(t *testing.T) {
 	if teamdomain.MaxMembers != w4TeamMaxMembersLiteral {
 		t.Fatalf("domain.MaxMembers = %d, want literal %d (《团队》)", teamdomain.MaxMembers, w4TeamMaxMembersLiteral)
@@ -197,7 +195,7 @@ func TestW4TeamReviewCapacity(t *testing.T) {
 	stack := newTeamStack(t, time.Date(2026, 3, 10, 12, 0, 0, 0, time.UTC))
 	ctx := context.Background()
 
-	setup := func(t *testing.T, membersBefore int) (leader teamapp.Actor, teamID string, appA, appB string) {
+	setup := func(t *testing.T, membersBefore int) (leader authz.Principal, teamID string, appA, appB string) {
 		t.Helper()
 		leaderID := teamNewUserID()
 		leader = teamActor(leaderID, authz.RoleStudent, "Leader")
@@ -219,7 +217,7 @@ func TestW4TeamReviewCapacity(t *testing.T) {
 	// explicit ready handshake makes both transactions reach teams.Lock as close
 	// to simultaneously as possible without sleeping; under a mutant that removes
 	// FOR UPDATE the two approvals can both observe 9 members and both commit.
-	reviewPair := func(leader teamapp.Actor, appA, appB string) (errA, errB error) {
+	reviewPair := func(leader authz.Principal, appA, appB string) (errA, errB error) {
 		var wg sync.WaitGroup
 		ready := make(chan struct{}, 2)
 		gate := make(chan struct{})
@@ -321,7 +319,7 @@ func TestW4TeamReviewCapacity(t *testing.T) {
 	})
 }
 
-// TestW4TeamMembershipRules covers T-C08 (kick/leave/transfer).
+// TestW4TeamMembershipRules covers kick/leave/transfer.
 func TestW4TeamMembershipRules(t *testing.T) {
 	stack := newTeamStack(t, time.Date(2026, 3, 10, 12, 0, 0, 0, time.UTC))
 	ctx := context.Background()
@@ -411,7 +409,7 @@ func TestW4TeamMembershipRules(t *testing.T) {
 	}
 	nonLeaderID := teamNewUserID()
 	stack.addMemberDirect(t, teamID, nonLeaderID)
-	if _, err := stack.Service.TransferOwnership(ctx, teamActor(nonLeaderID, authz.RoleStudent, "N"), teamID, newLeader.Principal.UserID); err == nil {
+	if _, err := stack.Service.TransferOwnership(ctx, teamActor(nonLeaderID, authz.RoleStudent, "N"), teamID, newLeader.UserID); err == nil {
 		t.Fatal("non-leader transfer must fail")
 	} else {
 		requireTeamProblem(t, err, problem.PermissionDenied, 403)

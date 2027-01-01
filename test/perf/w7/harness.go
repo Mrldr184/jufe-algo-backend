@@ -1,6 +1,6 @@
 package w7perf_test
 
-// W7-03 performance baseline harness: dedicated PostgreSQL (algo_w7perf), the REAL
+// Performance baseline harness: dedicated PostgreSQL (algo_w7perf), the REAL
 // assembled domain modules and the REAL strict-server router (session + session_version
 // + CSRF middleware), so every measured number includes SQL planning, JSON encoding,
 // cookie/session reads and the generated HTTP adapter.
@@ -42,7 +42,6 @@ import (
 	ojdataapp "jufe-algo/internal/ojdata/app"
 	"jufe-algo/internal/org"
 	orgapp "jufe-algo/internal/org/app"
-	"jufe-algo/internal/platform/authz"
 	"jufe-algo/internal/platform/clock"
 	"jufe-algo/internal/platform/db"
 	"jufe-algo/internal/platform/httpapi"
@@ -57,7 +56,7 @@ import (
 )
 
 const (
-	// DSNEnv is the explicit opt-in for the dedicated W7 perf database.
+	// DSNEnv is the explicit opt-in for the dedicated perf database.
 	DSNEnv = "JUFE_PERF_POSTGRES_DSN"
 	// ReportDirEnv overrides where PERF-REPORT.md / perf-w7.json are written.
 	ReportDirEnv = "JUFE_PERF_REPORT_DIR"
@@ -267,22 +266,20 @@ func newPerfStack(t *testing.T) *perfStack {
 	stack.Org = org.New(org.Deps{
 		Database: database, Clock: clk, Audit: nil, Logger: logger,
 		IAMReader: stack.IAM.Reader, UserReader: stack.IAM.Reader,
-		Registrar: stack.IAM.Registration, Sessions: stack.Sessions,
+		Registrar: stack.IAM.Registration,
 	})
 	stack.Team = team.New(team.Deps{
 		Database: database, Clock: clk, IDs: idGen, Audit: nil, Logger: logger,
-		Principal: teamPrincipal(stack.Sessions, stack.IAM.Reader), Users: stack.IAM.Reader,
+		Users: stack.IAM.Reader,
 	})
 	stack.OJD = ojdata.New(ojdata.Deps{
-		Pool: stack.Pool, Clock: clk, IDs: idGen, TxRunner: database,
-		Principal:    ojdPrincipal(stack.Sessions, stack.IAM.Reader),
+		Pool: stack.Pool, Clock: clk, IDs: idGen, Tx: database,
 		ClassMembers: orgClassMembers{reader: stack.Org.Reader},
 		Teams:        ojdTeamSource{reader: stack.Team.Reader},
 		UserReader:   stack.IAM.Reader, OrgReader: stack.Org.Reader, Logger: logger,
 	})
 	stack.Task = task.New(task.Deps{
 		Database: database, Clock: clk, IDs: idGen, Audit: nil, Logger: logger,
-		Principal:     taskPrincipal(stack.Sessions, stack.IAM.Reader),
 		Classes:       stack.Org.Reader,
 		Teams:         taskTeamSource{reader: stack.Team.Reader},
 		Users:         stack.IAM.Reader,
@@ -291,7 +288,7 @@ func newPerfStack(t *testing.T) *perfStack {
 		SyncWatermark: nil,
 	})
 	stack.Export = export.New(export.Deps{
-		Database: database, Clock: clk, IDs: idGen, Audit: nil, Sessions: stack.Sessions,
+		Database: database, Clock: clk, IDs: idGen, Audit: nil,
 		Identities:  exportIdentitySource{reader: stack.IAM.Reader},
 		Org:         exportOrgSource{reader: stack.Org.Reader},
 		Submissions: exportSubmissionSource{service: stack.OJD.Export},
@@ -306,7 +303,9 @@ func newPerfStack(t *testing.T) *perfStack {
 			ojd: stack.OJD.Private, classStats: stack.OJD.ClassStats, teamStats: stack.OJD.TeamStats,
 			task: stack.Task.Private, export: stack.Export.Private,
 		}, logger),
-		Sessions: stack.Sessions, Versions: stack.IAM.Reader,
+		// IAM's reader is both the session_version reader and the principal source,
+		// exactly like cmd/server's newRouter.
+		Sessions: stack.Sessions, Versions: stack.IAM.Reader, Principals: stack.IAM.Reader,
 		Logger: logger, Clock: clock.System{},
 	})
 	stack.Server = httptest.NewServer(router)
@@ -416,59 +415,6 @@ func (e *perfEnqueuer) InsertTx(ctx context.Context, _ uuid.UUID) (int64, error)
 	}
 	e.next++
 	return e.next, nil
-}
-
-type sessionUser struct {
-	ID   string
-	Name string
-	Role authz.Role
-}
-
-func resolveSessionUser(ctx context.Context, sessions *session.Manager, reader *iamapp.Reader) (sessionUser, error) {
-	userID := sessions.UserID(ctx)
-	if userID == "" {
-		return sessionUser{}, problem.ErrUnauthenticated("请先登录。")
-	}
-	user := sessionUser{ID: userID, Role: authz.RoleStudent}
-	users, err := reader.GetUsersByIDs(ctx, []string{userID})
-	if err != nil {
-		return sessionUser{}, err
-	}
-	if len(users) > 0 {
-		user.Name = users[0].Name
-		user.Role = authz.Role(users[0].Role)
-	}
-	return user, nil
-}
-
-func ojdPrincipal(sessions *session.Manager, reader *iamapp.Reader) func(context.Context) (ojdataapp.Principal, error) {
-	return func(ctx context.Context) (ojdataapp.Principal, error) {
-		user, err := resolveSessionUser(ctx, sessions, reader)
-		if err != nil {
-			return ojdataapp.Principal{}, err
-		}
-		return ojdataapp.Principal{UserID: user.ID, Role: string(user.Role)}, nil
-	}
-}
-
-func taskPrincipal(sessions *session.Manager, reader *iamapp.Reader) func(context.Context) (taskapp.Actor, error) {
-	return func(ctx context.Context) (taskapp.Actor, error) {
-		user, err := resolveSessionUser(ctx, sessions, reader)
-		if err != nil {
-			return taskapp.Actor{}, err
-		}
-		return taskapp.Actor{ID: user.ID, Name: user.Name, Role: user.Role, RequestID: problem.TraceID(ctx)}, nil
-	}
-}
-
-func teamPrincipal(sessions *session.Manager, reader *iamapp.Reader) func(context.Context) (authz.Principal, error) {
-	return func(ctx context.Context) (authz.Principal, error) {
-		user, err := resolveSessionUser(ctx, sessions, reader)
-		if err != nil {
-			return authz.Principal{}, err
-		}
-		return authz.Principal{UserID: user.ID, Role: user.Role}, nil
-	}
 }
 
 type orgClassMembers struct{ reader *orgapp.Reader }

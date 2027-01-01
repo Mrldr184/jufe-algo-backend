@@ -1,6 +1,6 @@
 package http
 
-// W3 class-statistics availability regression (GOLDEN-REPORT D8).
+// Class-statistics availability regression.
 //
 // The class daily series is complete for every platform except LeetCode, so the
 // response must advertise ac_detail_available=true plus an explicit LEETCODE

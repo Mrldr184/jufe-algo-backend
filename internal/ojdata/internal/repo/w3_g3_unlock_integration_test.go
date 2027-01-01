@@ -11,11 +11,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jackc/pgx/v5/pgxpool"
-
 	"jufe-algo/internal/ojdata/internal/achievement"
 	"jufe-algo/internal/ojdata/internal/repo"
-	"jufe-algo/internal/platform/db"
 	"jufe-algo/test/testutil"
 )
 
@@ -23,19 +20,9 @@ import (
 func openOJDStore(t *testing.T) *repo.AchievementStore {
 	t.Helper()
 	testutil.RequirePostgres(t, "achievement_unlocks DB 语义")
-	dsn := testutil.NewTestDatabase(t)
-	testutil.ApplyMigrations(t, dsn)
-	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
-	defer cancel()
-	pool, err := db.Open(ctx, dsn)
-	if err != nil {
-		t.Fatalf("open pool: %v", err)
-	}
-	t.Cleanup(pool.Close)
+	pool := testutil.NewTestPool(t)
 	return repo.NewAchievementStore(pool, func() time.Time { return time.Date(2026, 12, 8, 0, 0, 0, 0, time.UTC) })
 }
-
-var _ = pgxpool.Pool{}
 
 // TestG3UnlockFirstWinsAndProgressGrows 覆盖 G `0 / store 契约：
 // unlocked_at = LEAST(首次为准)、progress = GREATEST、source 不被覆盖、rule_version 取最新。

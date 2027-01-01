@@ -25,6 +25,8 @@ import (
 	ojdataapp "jufe-algo/internal/ojdata/app"
 	"jufe-algo/internal/platform/authz"
 	"jufe-algo/internal/platform/problem"
+
+	"jufe-algo/internal/platform/clock"
 )
 
 // Canonical platform spellings (OJD stores the uppercase enum).
@@ -81,7 +83,7 @@ type MatrixService struct {
 	accounts PlatformAccountReader
 	sources  map[string]MatrixSource
 	ranks    map[string]RankSource
-	clock    Clock
+	clock    clock.Clock
 	logger   *slog.Logger
 }
 
@@ -89,7 +91,7 @@ type MatrixService struct {
 // platform; production defaults are built in module.New. A nil logger is allowed
 // (tests) and degrades to discarding log records.
 func NewMatrixService(contests ContestAggregateReader, accounts PlatformAccountReader,
-	sources map[string]MatrixSource, ranks map[string]RankSource, clock Clock, logger *slog.Logger) *MatrixService {
+	sources map[string]MatrixSource, ranks map[string]RankSource, clock clock.Clock, logger *slog.Logger) *MatrixService {
 	if logger == nil {
 		logger = slog.New(slog.DiscardHandler)
 	}

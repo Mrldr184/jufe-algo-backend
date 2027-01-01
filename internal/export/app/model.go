@@ -11,7 +11,6 @@ import (
 	"github.com/google/uuid"
 
 	"jufe-algo/internal/export/internal/domain"
-	"jufe-algo/internal/platform/authz"
 )
 
 // Job is one export.export_jobs row.
@@ -61,18 +60,6 @@ type ReclaimedJob struct {
 type Cursor struct {
 	CreatedAt time.Time
 	ID        uuid.UUID
-}
-
-// Actor is the authenticated caller of a create request.
-type Actor struct {
-	ID   uuid.UUID
-	Name string
-	Role authz.Role
-}
-
-// Principal converts the actor into the authz policy input.
-func (a Actor) Principal() authz.Principal {
-	return authz.Principal{UserID: a.ID.String(), Role: a.Role}
 }
 
 // UserSummary is the actor projection needed from IAM (no PII beyond display name).

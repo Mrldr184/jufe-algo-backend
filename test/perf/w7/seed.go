@@ -1,6 +1,6 @@
 package w7perf_test
 
-// W7-03 fixture: 500 students / 200,000 submissions spread over 365 days and four
+// Fixture: 500 students / 200,000 submissions spread over 365 days and four
 // complete-stream platforms (Codeforces / AtCoder / NowCoder / QOJ), 50 teams of 10,
 // 20 classes (one 250-member class is the 100k-row export source), 3 tasks covering
 // PROBLEM/COUNT/MANUAL, and platform aggregates (including a LeetCode GREATEST slice).

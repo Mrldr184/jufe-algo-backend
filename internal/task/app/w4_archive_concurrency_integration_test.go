@@ -2,7 +2,7 @@
 
 package app_test
 
-// W4 独立测试（C1）· B 归档与确认并发（06 W4-05；《任务》；《数据长什么样》 行锁）。
+// 归档与确认并发（《任务》；《数据长什么样》 行锁）。
 //
 // 真 PG + 两个 goroutine 同时 archive / manual-check。任务行锁保证结果只有两种：
 //   ① 确认先提交 → 归档快照包含该确认；
@@ -40,7 +40,6 @@ func w4Transient(err error) bool {
 	return false
 }
 
-// TestW4ArchiveCheckConcurrency covers T-B05.
 func TestW4ArchiveCheckConcurrency(t *testing.T) {
 	now := time.Date(2026, 3, 10, 12, 0, 0, 0, time.UTC)
 	stack := newTaskStack(t, now)

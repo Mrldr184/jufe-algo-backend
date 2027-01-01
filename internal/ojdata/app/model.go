@@ -151,11 +151,6 @@ type Principal struct {
 	Role   string
 }
 
-// TxRunner runs writes in one transaction (platform/db.DB).
-type TxRunner interface {
-	WithTx(ctx context.Context, fn func(context.Context) error) error
-}
-
 // IngestRepo is the write port (implementation: internal/ojdata/internal/repo).
 //
 // Two fact writes only: submission rows (complete-history platforms) and snapshot
@@ -211,9 +206,3 @@ type PlatformStatRow struct {
 	ACSubmits int64
 	Submits   int64
 }
-
-// Clock is the injectable time source (platform/clock).
-type Clock interface{ Now() time.Time }
-
-// IDGenerator mints UUIDv7 ids (platform/ids).
-type IDGenerator interface{ NewID() (string, error) }

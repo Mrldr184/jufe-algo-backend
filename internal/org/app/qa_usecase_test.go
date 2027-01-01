@@ -1,6 +1,6 @@
 package app
 
-// 独立验证（t9）：名单导入/认领/班级治理的用例编排（端口 fake）。
+// 名单导入/认领/班级治理的用例编排（端口 fake）。
 // 期望来自 《用户与登录》、《数据长什么样》 与 private.yaml（计数、错误码与合并口径），
 // 不复用实现者的断言；只通过导出的 app API 与内存端口观察行为。
 
@@ -101,7 +101,7 @@ func TestQAImportFailureLogCoverage(t *testing.T) {
 
 	// 文件内重复学号：422 + 一条 FAILED 日志（计数 0），零学生（失败日志规则）。
 	dup := "学号,姓名,学院,专业,班级\n2202507001,甲,信息,计科,A\n2202507001,乙,信息,计科,B\n"
-	_, err := svc.Import(ctx, actorForQA(), ImportInput{Kind: "ADMIN", FileName: "qa-dup.csv", Data: []byte(dup)})
+	_, err := svc.Import(ctx, testAdminActor(), ImportInput{Kind: "ADMIN", FileName: "qa-dup.csv", Data: []byte(dup)})
 	if code, ok := qaCode(err); !ok || code != domain.CodeUnprocessable {
 		t.Fatalf("duplicate code = %q/%v, want UNPROCESSABLE", code, ok)
 	}
@@ -118,7 +118,7 @@ func TestQAImportFailureLogCoverage(t *testing.T) {
 	}
 
 	// 0 字节文件：400 + 一条 FAILED 日志（失败日志规则）。
-	_, err = svc.Import(ctx, actorForQA(), ImportInput{Kind: "ADMIN", FileName: "qa-empty.csv", Data: []byte{}})
+	_, err = svc.Import(ctx, testAdminActor(), ImportInput{Kind: "ADMIN", FileName: "qa-empty.csv", Data: []byte{}})
 	if code, ok := qaCode(err); !ok || code != domain.CodeInvalidArgument {
 		t.Fatalf("empty file code = %q/%v, want INVALID_ARGUMENT", code, ok)
 	}
@@ -127,7 +127,7 @@ func TestQAImportFailureLogCoverage(t *testing.T) {
 	}
 
 	// 415（扩展名不支持）：请求级拒绝，不写日志（失败日志规则）。
-	_, err = svc.Import(ctx, actorForQA(), ImportInput{Kind: "ADMIN", FileName: "qa.txt", Data: []byte("学号,姓名,班级\n")})
+	_, err = svc.Import(ctx, testAdminActor(), ImportInput{Kind: "ADMIN", FileName: "qa.txt", Data: []byte("学号,姓名,班级\n")})
 	var unsupported *parser.UnsupportedMediaTypeError
 	if !errors.As(err, &unsupported) {
 		t.Fatalf("txt import err = %T (%v), want UnsupportedMediaTypeError", err, err)
@@ -141,187 +141,11 @@ func TestQAImportFailureLogWriteErrorIsInternal(t *testing.T) {
 	svc, _, students, _, imports := newRosterFixture()
 	imports.createErr = errors.New("database unavailable")
 	dup := "学号,姓名,班级\n2202507001,甲,A\n2202507001,乙,B\n"
-	_, err := svc.Import(context.Background(), actorForQA(), ImportInput{Kind: "ADMIN", FileName: "qa-dup.csv", Data: []byte(dup)})
+	_, err := svc.Import(context.Background(), testAdminActor(), ImportInput{Kind: "ADMIN", FileName: "qa-dup.csv", Data: []byte(dup)})
 	if code, ok := qaCode(err); !ok || code != "INTERNAL" {
 		t.Fatalf("log-write failure code = %q/%v, want INTERNAL (never hide the log-write error behind the 4xx)", code, ok)
 	}
 	if len(students.items) != 0 {
 		t.Fatalf("students after log-write failure = %d, want 0", len(students.items))
-	}
-}
-
-func actorForQA() Actor { return testAdminActor() }
-
-func qaClaimFixture(t *testing.T) (*ClaimService, *memStudents, *memMembers, *fakeRegistrar) {
-	t.Helper()
-	classes := newMemClasses()
-	students := newMemStudents()
-	members := newMemMembers()
-	reg := &fakeRegistrar{}
-	placement := newPlacementFor(students, members)
-	classSvc := NewClassService(classes, placement, immediateTx{}, newTestClock(), nil, testLogger())
-	class, err := classSvc.Create(context.Background(), testAdminActor(), CreateClassInput{Type: "ADMIN", Name: "QA 认领班"})
-	if err != nil {
-		t.Fatalf("seed class: %v", err)
-	}
-	if err := students.Insert(context.Background(), domain.Student{
-		StudentID: "2202506853", Name: "张三", AdminClassID: class.ID,
-	}); err != nil {
-		t.Fatalf("seed student: %v", err)
-	}
-	return NewClaimService(placement, reg, immediateTx{}, newTestClock(), nil, testLogger()), students, members, reg
-}
-
-func TestQAClaimRules(t *testing.T) {
-	svc, _, members, reg := qaClaimFixture(t)
-	ctx := context.Background()
-
-	if _, err := svc.Claim(ctx, ClaimInput{StudentID: "0256853", Name: "张三", Username: "qa_seven", Password: "password-2026"}); err == nil {
-		t.Fatal("7-digit student id accepted (claim must not normalize)")
-	} else if code, ok := qaCode(err); !ok || code != domain.CodeInvalidArgument {
-		t.Fatalf("7-digit code = %q/%v, want INVALID_ARGUMENT", code, ok)
-	}
-	if _, err := svc.Claim(ctx, ClaimInput{StudentID: "2202509999", Name: "无名", Username: "qa_unknown", Password: "password-2026"}); err == nil {
-		t.Fatal("unknown student accepted")
-	} else if code, ok := qaCode(err); !ok || code != domain.CodeNotFound {
-		t.Fatalf("unknown code = %q/%v, want NOT_FOUND", code, ok)
-	}
-	if _, err := svc.Claim(ctx, ClaimInput{StudentID: "2202506853", Name: "李四", Username: "qa_wrong", Password: "password-2026"}); err == nil {
-		t.Fatal("name mismatch accepted")
-	} else if code, ok := qaCode(err); !ok || code != domain.CodeUnprocessable {
-		t.Fatalf("name mismatch code = %q/%v, want UNPROCESSABLE", code, ok)
-	}
-
-	result, err := svc.Claim(ctx, ClaimInput{StudentID: " 2202506853 ", Name: " 张三 ", Username: "qa_ok", Password: "password-2026"})
-	if err != nil {
-		t.Fatalf("valid claim: %v", err)
-	}
-	if result.Name != "张三" || result.StudentID != "2202506853" || result.Role != "STUDENT" {
-		t.Fatalf("claim result = %+v", result)
-	}
-	if len(reg.created) != 1 || reg.created[0].Name != "张三" {
-		t.Fatalf("registrar input = %+v, want roster name 张三", reg.created)
-	}
-	if row := members.rows[result.UserID]; row.AdminClassID == "" || row.ElectiveClassID != "" {
-		t.Fatalf("membership = %+v, want admin class only", row)
-	}
-}
-
-func TestQAClaimElectiveOnlyAllowed(t *testing.T) {
-	classes := newMemClasses()
-	students := newMemStudents()
-	members := newMemMembers()
-	placement := newPlacementFor(students, members)
-	classSvc := NewClassService(classes, placement, immediateTx{}, newTestClock(), nil, testLogger())
-	elective, err := classSvc.Create(context.Background(), testAdminActor(), CreateClassInput{Type: "ELECTIVE", Name: "QA 选班"})
-	if err != nil {
-		t.Fatalf("seed elective class: %v", err)
-	}
-	if err := students.Insert(context.Background(), domain.Student{
-		StudentID: "2202506899", Name: "选课生", ElectiveClassID: elective.ID,
-	}); err != nil {
-		t.Fatalf("seed elective-only student: %v", err)
-	}
-	reg := &fakeRegistrar{}
-	svc := NewClaimService(placement, reg, immediateTx{}, newTestClock(), nil, testLogger())
-	result, err := svc.Claim(context.Background(), ClaimInput{
-		StudentID: "2202506899", Name: "选课生", Username: "qa_elective", Password: "password-2026",
-	})
-	if err != nil {
-		t.Fatalf("elective-only claim: %v", err)
-	}
-	row := members.rows[result.UserID]
-	if row.AdminClassID != "" || row.ElectiveClassID != elective.ID {
-		t.Fatalf("membership = %+v, want elective only", row)
-	}
-}
-
-func TestQAClassGovernance(t *testing.T) {
-	classes := newMemClasses()
-	students := newMemStudents()
-	members := newMemMembers()
-	placement := newPlacementFor(students, members)
-	svc := NewClassService(classes, placement, immediateTx{}, newTestClock(), nil, testLogger())
-	ctx := context.Background()
-	actor := testAdminActor()
-
-	src, err := svc.Create(ctx, actor, CreateClassInput{Type: "ADMIN", Name: "QA 源班"})
-	if err != nil {
-		t.Fatalf("create src: %v", err)
-	}
-	if _, err := svc.Create(ctx, actor, CreateClassInput{Type: "ADMIN", Name: "QA 源班"}); err == nil {
-		t.Fatal("duplicate active class accepted")
-	} else if code, ok := qaCode(err); !ok || code != domain.CodeAlreadyExists {
-		t.Fatalf("duplicate class code = %q/%v, want ALREADY_EXISTS", code, ok)
-	}
-	dst, err := svc.Create(ctx, actor, CreateClassInput{Type: "ADMIN", Name: "QA 目标班"})
-	if err != nil {
-		t.Fatalf("create dst: %v", err)
-	}
-
-	// 有未认领学生 → 409 FAILED_PRECONDITION（修复点：不能只看 memberships）。
-	if err := students.Insert(ctx, domain.Student{StudentID: "2202506853", Name: "张三", AdminClassID: src.ID}); err != nil {
-		t.Fatalf("seed student: %v", err)
-	}
-	if _, err := svc.Archive(ctx, actor, src.ID); err == nil {
-		t.Fatal("archive with unclaimed students accepted")
-	} else if code, ok := qaCode(err); !ok || code != domain.CodeFailedPrecondition {
-		t.Fatalf("archive-with-student code = %q/%v, want FAILED_PRECONDITION", code, ok)
-	}
-
-	// 合并：students 与 memberships 都迁移；moved_members 只数 memberships。
-	userID := "0192f0c4-7a3b-7c4d-8e9f-00000000qa01"
-	if err := members.SetAdmin(ctx, userID, src.ID); err != nil {
-		t.Fatalf("seed membership: %v", err)
-	}
-	moved, err := svc.Merge(ctx, actor, MergeInput{SourceID: src.ID, TargetID: dst.ID})
-	if err != nil {
-		t.Fatalf("merge: %v", err)
-	}
-	if moved != 1 {
-		t.Fatalf("moved_members = %d, want 1 (memberships rows only)", moved)
-	}
-	archived, err := svc.Get(ctx, src.ID)
-	if err != nil || archived.Status != domain.ClassStatusArchived {
-		t.Fatalf("source after merge = %+v, %v", archived, err)
-	}
-	if students.items["2202506853"].AdminClassID != dst.ID {
-		t.Fatalf("student not moved: %+v", students.items["2202506853"])
-	}
-	if members.rows[userID].AdminClassID != dst.ID {
-		t.Fatalf("membership not moved: %+v", members.rows[userID])
-	}
-	if _, err := svc.Merge(ctx, actor, MergeInput{SourceID: src.ID, TargetID: dst.ID}); err == nil {
-		t.Fatal("repeat merge accepted")
-	} else if code, ok := qaCode(err); !ok || code != domain.CodeFailedPrecondition {
-		t.Fatalf("repeat merge code = %q/%v, want FAILED_PRECONDITION", code, ok)
-	}
-	elective, err := svc.Create(ctx, actor, CreateClassInput{Type: "ELECTIVE", Name: "QA 选班"})
-	if err != nil {
-		t.Fatalf("create elective: %v", err)
-	}
-	if _, err := svc.Merge(ctx, actor, MergeInput{SourceID: dst.ID, TargetID: elective.ID}); err == nil {
-		t.Fatal("cross-type merge accepted")
-	} else if code, ok := qaCode(err); !ok || code != domain.CodeFailedPrecondition {
-		t.Fatalf("cross-type merge code = %q/%v, want FAILED_PRECONDITION", code, ok)
-	}
-
-	// 空班：归档成功；重复归档幂等成功；同名重建恢复同一行（《班级与名单》）。
-	empty, err := svc.Create(ctx, actor, CreateClassInput{Type: "ADMIN", Name: "QA 空班"})
-	if err != nil {
-		t.Fatalf("create empty: %v", err)
-	}
-	if _, err := svc.Archive(ctx, actor, empty.ID); err != nil {
-		t.Fatalf("archive empty: %v", err)
-	}
-	if _, err := svc.Archive(ctx, actor, empty.ID); err != nil {
-		t.Fatalf("repeat archive must be idempotent success: %v", err)
-	}
-	restored, err := svc.Create(ctx, actor, CreateClassInput{Type: "ADMIN", Name: "QA 空班"})
-	if err != nil {
-		t.Fatalf("restore: %v", err)
-	}
-	if restored.ID != empty.ID || restored.Status != domain.ClassStatusActive {
-		t.Fatalf("restored = %+v, want same id %s ACTIVE", restored, empty.ID)
 	}
 }

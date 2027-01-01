@@ -2,7 +2,7 @@
 
 package app_test
 
-// W4 独立测试（C1）· TEAM 解散/管理员治理/教师只读/红点/跨域读口
+// TEAM 解散/管理员治理/教师只读/红点/跨域读口
 // （《团队》/4/5；《数据长什么样》）。
 //
 
@@ -17,7 +17,6 @@ import (
 	teamdomain "jufe-algo/internal/team/internal/domain"
 )
 
-// TestW4TeamDisband covers T-C09/C14.
 func TestW4TeamDisband(t *testing.T) {
 	stack := newTeamStack(t, time.Date(2026, 3, 10, 12, 0, 0, 0, time.UTC))
 	ctx := context.Background()
@@ -89,7 +88,7 @@ func TestW4TeamDisband(t *testing.T) {
 	}
 }
 
-// TestW4TeamAdminGovernance covers T-C10 (admin force disband/kick; cannot kick leader).
+// TestW4TeamAdminGovernance covers admin force disband/kick; cannot kick leader.
 func TestW4TeamAdminGovernance(t *testing.T) {
 	stack := newTeamStack(t, time.Date(2026, 3, 10, 12, 0, 0, 0, time.UTC))
 	ctx := context.Background()
@@ -136,19 +135,19 @@ func TestW4TeamAdminGovernance(t *testing.T) {
 	requireNoError(t, err, "admin apply")
 	_, err = stack.Service.ReviewApplication(ctx, leaderThree, applied.Application.ID, teamapp.ReviewInput{Decision: teamdomain.ApplicationApproved})
 	requireNoError(t, err, "approve admin")
-	if _, ok := stack.memberRole(t, teamThree, adminJoin.Principal.UserID); !ok {
+	if _, ok := stack.memberRole(t, teamThree, adminJoin.UserID); !ok {
 		t.Fatal("administrator was not added to the team")
 	}
 }
 
-// TestW4TeamTeacherReadOnly covers T-C11 (《团队》: teachers are read-only).
+// TestW4TeamTeacherReadOnly covers 《团队》: teachers are read-only.
 func TestW4TeamTeacherReadOnly(t *testing.T) {
 	stack := newTeamStack(t, time.Date(2026, 3, 10, 12, 0, 0, 0, time.UTC))
 	ctx := context.Background()
 	teacher := teamActor(teamNewUserID(), authz.RoleTeacher, "Teacher")
 	leader := teamActor(teamNewUserID(), authz.RoleStudent, "Leader")
 	memberID := teamNewUserID()
-	leaderID := leader.Principal.UserID
+	leaderID := leader.UserID
 	teamID := stack.createTeam(t, leader, "Alpha")
 	stack.addMemberDirect(t, teamID, memberID)
 	applied, err := stack.Service.JoinApplication(ctx, teamActor(teamNewUserID(), authz.RoleStudent, "Applicant"), teamapp.JoinApplicationInput{TeamID: teamID, Reason: "申请"})
@@ -215,7 +214,7 @@ func TestW4TeamTeacherReadOnly(t *testing.T) {
 	}
 }
 
-// TestW4TeamBadgeAndViewed covers T-C12 (leader vs non-leader red dots).
+// TestW4TeamBadgeAndViewed covers leader vs non-leader red dots.
 func TestW4TeamBadgeAndViewed(t *testing.T) {
 	stack := newTeamStack(t, time.Date(2026, 3, 10, 12, 0, 0, 0, time.UTC))
 	ctx := context.Background()
@@ -277,7 +276,6 @@ func TestW4TeamBadgeAndViewed(t *testing.T) {
 	}
 }
 
-// TestW4TeamReader covers T-C13.
 func TestW4TeamReader(t *testing.T) {
 	stack := newTeamStack(t, time.Date(2026, 3, 10, 12, 0, 0, 0, time.UTC))
 	ctx := context.Background()

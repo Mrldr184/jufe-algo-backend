@@ -1,6 +1,6 @@
 package main
 
-// 独立验证（t29）· 「同一份快照」的生产适配器：admHealthAdapter。
+// 「同一份快照」的生产适配器：admHealthAdapter。
 //
 // /healthz 与 ADMIN 诊断接口共用 httpapi.Snapshot；cmd/server 的唯一接线是
 // healthDeps(pool) + admHealthAdapter(deps)。本用例用注入的 HealthDeps 走真实适配器，

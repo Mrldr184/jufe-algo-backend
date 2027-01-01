@@ -1,16 +1,9 @@
 package app
 
-// System-config use cases (《部署与运维》 #1, private.yaml#getSystemConfigs /#patchSystemConfig).
-//
-// The write is an upsert (《数据长什么样》: system_configs is keyed by key): an unknown
-// key is stored as a generic JSON object, while the teacher invite key is
-// shape-validated because IAM registration depends on it. Every successful
-// write emits exactly one admin.system_config.update audit row whose detail
-// carries the key and field names only — never the value (contract text).
-
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"log/slog"
 	"sort"
@@ -20,8 +13,17 @@ import (
 	"jufe-algo/internal/adm/internal/domain"
 	iamapp "jufe-algo/internal/iam/app"
 	"jufe-algo/internal/platform/audit"
+	"jufe-algo/internal/platform/authz"
 	"jufe-algo/internal/platform/problem"
 )
+
+// System-config use cases (《部署与运维》 #1, private.yaml#getSystemConfigs /#patchSystemConfig).
+//
+// The write is an upsert (《数据长什么样》: system_configs is keyed by key): an unknown
+// key is stored as a generic JSON object, while the teacher invite key is
+// shape-validated because IAM registration depends on it. Every successful
+// write emits exactly one admin.system_config.update audit row whose detail
+// carries the key and field names only — never the value (contract text).
 
 // SystemConfigAuditAction is the stable dotted verb for one config write.
 const SystemConfigAuditAction = "admin.system_config.update"
@@ -81,7 +83,7 @@ func (s *SystemConfigService) Get(ctx context.Context, key string) (SystemConfig
 }
 
 // Update stores the whole value (upsert) and writes exactly one audit row.
-func (s *SystemConfigService) Update(ctx context.Context, actor Actor, key string, value map[string]any) (SystemConfig, error) {
+func (s *SystemConfigService) Update(ctx context.Context, actor authz.Principal, key string, value map[string]any) (SystemConfig, error) {
 	if err := domain.ValidateConfigKey(key); err != nil {
 		return SystemConfig{}, AsProblem(err)
 	}
@@ -213,11 +215,11 @@ func configValueClass(key string) domain.ConfigValueClass {
 }
 
 // operatorID parses the actor id for updated_by (nil is tolerated: system write).
-func operatorID(actor Actor) (*uuid.UUID, error) {
-	if actor.ID == "" {
+func operatorID(actor authz.Principal) (*uuid.UUID, error) {
+	if actor.UserID == "" {
 		return nil, nil
 	}
-	parsed, err := uuid.Parse(actor.ID)
+	parsed, err := uuid.Parse(actor.UserID)
 	if err != nil {
 		return nil, problem.ErrInternal("操作者 ID 非法。")
 	}
@@ -226,7 +228,7 @@ func operatorID(actor Actor) (*uuid.UUID, error) {
 
 // recordUpdate emits the single audit row for a config write. Detail is
 // deliberately limited to the key and field names (the value is never echoed).
-func (s *SystemConfigService) recordUpdate(ctx context.Context, actor Actor, key string, value map[string]any) {
+func (s *SystemConfigService) recordUpdate(ctx context.Context, actor authz.Principal, key string, value map[string]any) {
 	fields := make([]string, 0, len(value))
 	for name := range value {
 		fields = append(fields, name)
@@ -234,4 +236,52 @@ func (s *SystemConfigService) recordUpdate(ctx context.Context, actor Actor, key
 	sort.Strings(fields)
 	writeAudit(ctx, s.logger, s.audit, actor, SystemConfigAuditAction, systemConfigTargetType,
 		key, map[string]any{"key": key, "fields": fields})
+}
+
+// writeAudit emits one best-effort audit row (ADR-009: never joins the business
+// transaction, never turns success into failure). detail holds ids/field names
+// only; the ADM writer masks a last time before the insert.
+func writeAudit(ctx context.Context, logger *slog.Logger, writer audit.Writer, actor authz.Principal,
+	action, targetType, targetID string, detail map[string]any) {
+	entry := audit.Entry{
+		ActorName:  actor.Name,
+		ActorRole:  string(actor.Role),
+		Action:     action,
+		TargetType: targetType,
+		TargetID:   targetID,
+		RequestID:  problem.TraceID(ctx),
+	}
+	if actor.UserID != "" {
+		if id, err := uuid.Parse(actor.UserID); err == nil {
+			entry.ActorID = &id
+		}
+	}
+	if len(detail) > 0 {
+		if encoded, err := json.Marshal(detail); err == nil {
+			entry.Detail = encoded
+		}
+	}
+	audit.BestEffort(ctx, logger, writer, entry)
+}
+
+// Boundary error mapping for ADM use cases. Rule failures come from
+// internal/domain; infrastructure errors stay opaque 500s.
+
+// AsProblem translates a domain error to the single boundary error type; other
+// errors pass through untouched (rendered as 500 by the composition root).
+func AsProblem(err error) error {
+	var ruleErr *domain.Error
+	if !errors.As(err, &ruleErr) {
+		return err
+	}
+	switch ruleErr.Code {
+	case domain.CodeInvalidArgument:
+		return problem.ErrInvalid(ruleErr.Message)
+	case domain.CodeUnprocessable:
+		return problem.ErrUnprocessable(ruleErr.Message)
+	case domain.CodeNotFound:
+		return problem.ErrNotFound(ruleErr.Message)
+	default:
+		return problem.ErrInternal("ADM 规则错误码未映射。")
+	}
 }

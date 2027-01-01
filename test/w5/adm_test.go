@@ -1,6 +1,6 @@
 package w5_test
 
-// 运维域（ADM/OPS）独立测试：从 《部署与运维》、《数据长什么样》 与 private.yaml 的
+// 运维域（ADM/OPS）：从 《部署与运维》、《数据长什么样》 与 private.yaml 的
 // operation-logs/system-configs 段推导。覆盖 ADMIN 权限、操作日志过滤/游标/
 // detail 原样返回、配置 upsert 与结构校验、LIST 不回显 value、审计不记 value，
 // 以及审计 Writer 的最终脱敏兜底（ADR-009）。

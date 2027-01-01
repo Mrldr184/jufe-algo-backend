@@ -1,26 +1,36 @@
 package parser
 
+// 名单解析（《班级与名单》 #1、《数据长什么样》）：xlsx/csv、BOM/GBK、5MB/2000 行上限、
+// 重复学号整批拒绝（带行号）、7 位学号归一 10 位、CSV 引号与表头映射。
+
 import (
 	"bytes"
+	"encoding/csv"
 	"errors"
+	"fmt"
 	"strings"
 	"testing"
+	"unicode/utf8"
 
-	"github.com/xuri/excelize/v2"
 	"golang.org/x/text/encoding/simplifiedchinese"
 
 	"jufe-algo/internal/org/internal/domain"
 )
 
+const header = "学号,姓名,学院,专业,班级\n"
+
 func TestParseCSVBasicAndBOM(t *testing.T) {
 	t.Parallel()
 	content := "学号,姓名,学院,专业,班级\n0256853,张三,信息学院,软件工程,软件工程251\n2202506854,李四,信息学院,软件工程,软件工程251\n"
 	tests := []struct {
-		name string
-		data []byte
+		name      string
+		data      []byte
+		wantRows  int
+		wantClass string
 	}{
-		{name: "plain utf8", data: []byte(content)},
-		{name: "utf8 bom", data: append([]byte{0xEF, 0xBB, 0xBF}, []byte(content)...)},
+		{name: "plain utf8", data: []byte(content), wantRows: 2, wantClass: "软件工程251"},
+		{name: "utf8 bom", data: append([]byte{0xEF, 0xBB, 0xBF}, []byte(content)...), wantRows: 2, wantClass: "软件工程251"},
+		{name: "bom payload", data: csvPayload(header, "0256853,张三,信息,计科,计算机2301"), wantRows: 1, wantClass: "计算机2301"},
 	}
 	for _, tc := range tests {
 		tc := tc
@@ -30,11 +40,11 @@ func TestParseCSVBasicAndBOM(t *testing.T) {
 			if err != nil {
 				t.Fatalf("Parse: %v", err)
 			}
-			if len(rows) != 2 {
-				t.Fatalf("rows = %d, want 2", len(rows))
+			if len(rows) != tc.wantRows {
+				t.Fatalf("rows = %d, want %d", len(rows), tc.wantRows)
 			}
-			if rows[0].StudentID != "2202506853" || rows[0].Name != "张三" || rows[0].ClassName != "软件工程251" {
-				t.Fatalf("row0 = %+v", rows[0])
+			if rows[0].StudentID != "2202506853" || rows[0].Name != "张三" || rows[0].ClassName != tc.wantClass {
+				t.Fatalf("row0 = %+v, want canonical 10-digit id, 张三, class %q", rows[0], tc.wantClass)
 			}
 			if rows[0].RowNo != 2 {
 				t.Fatalf("row0 RowNo = %d, want 2 (header is line 1)", rows[0].RowNo)
@@ -57,18 +67,21 @@ func TestParseCSVGBK(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Parse GBK: %v", err)
 	}
-	if len(rows) != 1 || rows[0].Name != "张三" || rows[0].College != "信息学院" {
+	if len(rows) != 1 || rows[0].StudentID != "2202506853" || rows[0].Name != "张三" || rows[0].College != "信息学院" {
 		t.Fatalf("rows = %+v", rows)
+	}
+	if !utf8.ValidString(rows[0].Name) {
+		t.Errorf("GBK name decoded as invalid utf8 %q", rows[0].Name)
 	}
 }
 
 func TestParseXLSX(t *testing.T) {
 	t.Parallel()
-	data := buildXLSX(t, [][]string{
+	data := buildWorkbook(t, sheetFixture{name: "Sheet1", rows: [][]any{
 		{"学号", "姓名", "学院", "专业", "班级"},
 		{"0256853", "张三", "信息学院", "软件工程", "软件工程251"},
 		{"2202506854", "李四", "信息学院", "软件工程", "软件工程252"},
-	})
+	}})
 	rows, err := parseTemplate(t, "ADMIN", "roster.xlsx", data)
 	if err != nil {
 		t.Fatalf("Parse xlsx: %v", err)
@@ -97,32 +110,40 @@ func TestParseRejectsDuplicateStudentIDsWithRows(t *testing.T) {
 	if err == nil {
 		t.Fatal("duplicate student ids accepted")
 	}
-	if !strings.Contains(err.Error(), "3") || !strings.Contains(err.Error(), "2") {
-		t.Fatalf("error should name both row numbers: %v", err)
+	for _, want := range []string{"2202506853", "3", "2"} {
+		if !strings.Contains(err.Error(), want) {
+			t.Fatalf("error must mention %q, got %v", want, err)
+		}
 	}
 }
 
 func TestParseRejectsBadRowsWithLineNumbers(t *testing.T) {
 	t.Parallel()
 	tests := []struct {
-		name    string
-		content string
-		wantRow string
+		name     string
+		fileName string
+		content  string
+		wantRow  string
 	}{
-		{name: "short student id", content: "学号,姓名,学院,专业,班级\n123,张三,信息学院,软件工程,软件工程251\n", wantRow: "第 2 行"},
-		{name: "empty name", content: "学号,姓名,学院,专业,班级\n0256853,,信息学院,软件工程,软件工程251\n", wantRow: "第 2 行"},
-		{name: "empty class", content: "学号,姓名,学院,专业,班级\n0256853,张三,信息学院,软件工程,\n", wantRow: "第 2 行"},
+		{name: "short student id", fileName: "bad.csv", content: "学号,姓名,学院,专业,班级\n123,张三,信息学院,软件工程,软件工程251\n", wantRow: "第 2 行"},
+		{name: "empty name", fileName: "bad.csv", content: "学号,姓名,学院,专业,班级\n0256853,,信息学院,软件工程,软件工程251\n", wantRow: "第 2 行"},
+		{name: "empty class", fileName: "bad.csv", content: "学号,姓名,学院,专业,班级\n0256853,张三,信息学院,软件工程,\n", wantRow: "第 2 行"},
+		{
+			name: "invalid 7-digit id on line 3", fileName: "2026级名单.csv",
+			content: header + "2202506853,张三,信息,计科,A\n1256853,李四,信息,计科,A\n",
+			wantRow: "第 3 行",
+		},
 	}
 	for _, tc := range tests {
 		tc := tc
 		t.Run(tc.name, func(t *testing.T) {
 			t.Parallel()
-			_, err := parseTemplate(t, "ADMIN", "bad.csv", []byte(tc.content))
+			_, err := parseTemplate(t, "ADMIN", tc.fileName, []byte(tc.content))
 			if err == nil {
 				t.Fatal("bad row accepted")
 			}
-			if !strings.Contains(err.Error(), tc.wantRow) || !strings.Contains(err.Error(), "bad.csv") {
-				t.Fatalf("error = %v, want file+row", err)
+			if !strings.Contains(err.Error(), tc.wantRow) || !strings.Contains(err.Error(), tc.fileName) {
+				t.Fatalf("error = %v, want file %q + row %q", err, tc.fileName, tc.wantRow)
 			}
 			// 异常行是「语法正确、语义不可处理」→ 422 UNPROCESSABLE
 			// （private.yaml#postRosterImport / ADR-011），不是 400。
@@ -135,26 +156,39 @@ func TestParseRejectsBadRowsWithLineNumbers(t *testing.T) {
 
 func TestParseRejectsOversizeAndTooManyRows(t *testing.T) {
 	t.Parallel()
-	big := make([]byte, domain.MaxRosterFileBytes+1)
+	big := bytes.Repeat([]byte("a"), domain.MaxRosterFileBytes+1)
 	if _, err := parseTemplate(t, "ADMIN", "big.csv", big); err == nil || !strings.Contains(err.Error(), "5MB") {
 		t.Fatalf("oversize error = %v", err)
 	}
-	var lines strings.Builder
-	lines.WriteString("学号,姓名,学院,专业,班级\n")
-	for i := 0; i <= domain.MaxRosterRows; i++ {
-		lines.WriteString("220250")
-		lines.WriteString(pad4(i))
-		lines.WriteString(",张三,信息学院,软件工程,软件工程251\n")
+	build := func(n int) []byte {
+		lines := make([]string, 0, n)
+		for i := 0; i < n; i++ {
+			id := fmt.Sprintf("22025%05d", i)
+			lines = append(lines, id+fmt.Sprintf(",学生%05d,信息,计科,A", i))
+		}
+		return csvPayload(header, lines...)
 	}
-	if _, err := parseTemplate(t, "ADMIN", "many.csv", []byte(lines.String())); err == nil || !strings.Contains(err.Error(), "2000") {
-		t.Fatalf("row-limit error = %v", err)
+	if rows, err := parseTemplate(t, "ADMIN", "roster.csv", build(domain.MaxRosterRows)); err != nil {
+		t.Fatalf("exactly %d rows must pass: %v", domain.MaxRosterRows, err)
+	} else if len(rows) != domain.MaxRosterRows {
+		t.Fatalf("parsed %d rows, want %d", len(rows), domain.MaxRosterRows)
+	}
+	if _, err := parseTemplate(t, "ADMIN", "many.csv", build(domain.MaxRosterRows+1)); err == nil || !strings.Contains(err.Error(), "2000") {
+		t.Fatalf("%d rows must be rejected with the 2000-row reason: %v", domain.MaxRosterRows+1, err)
 	}
 }
 
 func TestParseRejectsUnknownExtensionAndEmpty(t *testing.T) {
 	t.Parallel()
-	if _, err := parseTemplate(t, "ADMIN", "roster.txt", []byte("x")); err == nil {
-		t.Fatal("unknown extension accepted")
+	for _, fileName := range []string{"roster.txt", "roster", "roster.xls"} {
+		_, err := parseTemplate(t, "ADMIN", fileName, []byte("x"))
+		var mediaTypeErr *UnsupportedMediaTypeError
+		if !errors.As(err, &mediaTypeErr) {
+			t.Fatalf("Parse(%q) err = %T (%v), want *UnsupportedMediaTypeError (HTTP 415)", fileName, err, err)
+		}
+		if mediaTypeErr.FileName != fileName {
+			t.Fatalf("Parse(%q) FileName = %q", fileName, mediaTypeErr.FileName)
+		}
 	}
 	if _, err := parseTemplate(t, "ADMIN", "roster.csv", nil); err == nil {
 		t.Fatal("empty file accepted")
@@ -171,6 +205,24 @@ func TestParseCSVMalformedQuotes(t *testing.T) {
 	}
 }
 
+// TestParseCSVQuoting covers CSV quoting/commas (a comma inside the name must
+// not shift columns).
+func TestParseCSVQuoting(t *testing.T) {
+	t.Parallel()
+	var buf bytes.Buffer
+	w := csv.NewWriter(&buf)
+	_ = w.Write([]string{"学号", "姓名", "学院", "专业", "班级"})
+	_ = w.Write([]string{"0256853", "张三,三", "信息", "计科", "计算机2301"})
+	w.Flush()
+	rows, err := parseTemplate(t, "ADMIN", "roster.csv", buf.Bytes())
+	if err != nil {
+		t.Fatalf("quoted csv Parse: %v", err)
+	}
+	if len(rows) != 1 || rows[0].Name != "张三,三" {
+		t.Fatalf("quoted field parsed as %+v", rows)
+	}
+}
+
 // parseTemplate is the TEMPLATE entry point the pre-source tests were written
 // against; the package now picks a layout per source.
 func parseTemplate(t *testing.T, kind, fileName string, data []byte) ([]domain.RosterRow, error) {
@@ -182,37 +234,16 @@ func parseTemplate(t *testing.T, kind, fileName string, data []byte) ([]domain.R
 	return parser.Parse(kind, fileName, data)
 }
 
-func buildXLSX(t *testing.T, rows [][]string) []byte {
-	t.Helper()
-	f := excelize.NewFile()
-	defer func() { _ = f.Close() }()
-	sheet := f.GetSheetName(0)
-	for r, row := range rows {
-		for c, cell := range row {
-			axis, err := excelize.CoordinatesToCellName(c+1, r+1)
-			if err != nil {
-				t.Fatalf("cell name: %v", err)
-			}
-			if err := f.SetCellValue(sheet, axis, cell); err != nil {
-				t.Fatalf("set cell: %v", err)
-			}
-		}
+// csvPayload builds a UTF-8 csv body with the given data lines (already comma-joined).
+func csvPayload(prefix string, lines ...string) []byte {
+	var b bytes.Buffer
+	b.WriteByte(0xEF) // UTF-8 BOM, as exported by Excel
+	b.WriteByte(0xBB)
+	b.WriteByte(0xBF)
+	b.WriteString(prefix)
+	for _, line := range lines {
+		b.WriteString(line)
+		b.WriteString("\n")
 	}
-	buf, err := f.WriteToBuffer()
-	if err != nil {
-		t.Fatalf("write xlsx: %v", err)
-	}
-	return buf.Bytes()
+	return b.Bytes()
 }
-
-func pad4(n int) string {
-	s := []byte("0000")
-	for i := 3; i >= 0 && n > 0; i-- {
-		s[i] = byte('0' + n%10)
-		n /= 10
-	}
-	return string(s)
-}
-
-var _ = bytes.Equal
-var _ = errors.Is

@@ -23,7 +23,9 @@ import (
 	"github.com/google/uuid"
 
 	"jufe-algo/internal/ojdata/app"
+	"jufe-algo/internal/platform/clock"
 	"jufe-algo/internal/platform/problem"
+	"jufe-algo/test/testutil"
 )
 
 // ── fakes ─────────────────────────────────────────────────────────────
@@ -116,27 +118,17 @@ func (t *fakeContestTx) WithTx(ctx context.Context, fn func(context.Context) err
 	return fn(ctx)
 }
 
-type fakeContestClock struct{ now time.Time }
-
-func (c fakeContestClock) Now() time.Time { return c.now }
-
 func newFakeContestWriter(t *testing.T, now time.Time) (*app.ContestWriteService, *fakeContestWriteRepo, *fakeContestTx) {
 	t.Helper()
 	repo := newFakeContestWriteRepo()
 	tx := &fakeContestTx{}
-	service := app.NewContestWriteService(repo, tx, fakeContestClock{now: now})
+	service := app.NewContestWriteService(repo, tx, clock.NewFixed(now))
 	return service, repo, tx
 }
 
 func requireProblemCode(t *testing.T, err error, code string) {
 	t.Helper()
-	boundary := problem.AsError(err)
-	if boundary == nil {
-		t.Fatalf("err = %v, want problem code %s", err, code)
-	}
-	if boundary.Code != code {
-		t.Fatalf("problem code = %s (%s), want %s", boundary.Code, boundary.Detail, code)
-	}
+	testutil.RequireProblemCode(t, err, code)
 }
 
 // ── contests ──────────────────────────────────────────────────────────

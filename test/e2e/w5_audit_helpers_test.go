@@ -2,7 +2,7 @@
 
 package e2e_test
 
-// W5-07 audit-row assertion helpers shared by the TASK/TEAM/IAM e2e tests.
+// Audit-row assertion helpers shared by the TASK/TEAM/IAM e2e tests.
 
 import (
 	"bytes"
@@ -90,7 +90,7 @@ func w5RequireAudit(t *testing.T, conn *pgx.Conn, action, targetID, actorID, act
 		}
 	}
 	// Exact PII values must be absent too (keys alone cannot catch a name used as
-	// an enum value). The W4 fixture names are the only human names in the stack.
+	// an enum value). The fixture names are the only human names in the stack.
 	for _, pii := range []string{"W4 教师", "W4 管理员", "W4 组长", "W4 申请人", "W4 学生甲", "W4 学生乙"} {
 		if strings.Contains(row.Detail, pii) {
 			t.Fatalf("%s detail contains the exact user name %q: %s", action, pii, row.Detail)

@@ -25,7 +25,7 @@ type RiverStatus struct {
 // SourceStatus is one upstream data-source freshness reading (《数据从哪里来》).
 //
 // 只有鉴权后台接口会填它：/healthz 的 body 保持 《用户与登录》 的五个字段不变（Sources 为 nil
-// 时 omitempty 不输出任何新键），所以探针与部署脚本看到的形状与过去完全一致。
+// 时 omitempty 不输出任何新键），所以探针与部署脚本看到的形状保持一致。
 type SourceStatus struct {
 	Platform string `json:"platform"`
 	// Status is ok / stale / unknown (the oj.source_health vocabulary).
@@ -64,7 +64,7 @@ type HealthDeps struct {
 	Sources func(ctx context.Context) []SourceStatus
 }
 
-// HealthHandler builds the three-state probe (B17 / W0-06 audit gap G-1).
+// HealthHandler builds the three-state probe (DB / migration version / River depth).
 func HealthHandler(deps HealthDeps) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		response, status := Snapshot(r.Context(), deps)

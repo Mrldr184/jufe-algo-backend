@@ -113,7 +113,7 @@ func NewManager(store scs.Store, options Options) *Manager {
 	manager.Cookie.Domain = ""
 	// scs defaults Cookie.Persist to TRUE (persistent cookie with Max-Age). ADR-001
 	// requires a browser-session cookie (Max-Age=0), so this must be set explicitly —
-	// relying on the zero value silently violates the contract (found via curl 2026-12-08).
+	// relying on the zero value silently violates the contract (found via curl).
 	manager.Cookie.Persist = false
 	manager.ErrorFunc = errorFunc(options.Logger)
 	return &Manager{SessionManager: manager, clock: options.Clock,

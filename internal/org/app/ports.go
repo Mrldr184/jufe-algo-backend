@@ -6,18 +6,19 @@ package app
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
+	"log/slog"
 	"time"
+
+	"github.com/google/uuid"
 
 	iamapp "jufe-algo/internal/iam/app"
 	"jufe-algo/internal/org/internal/domain"
+	"jufe-algo/internal/platform/audit"
+	"jufe-algo/internal/platform/authz"
+	"jufe-algo/internal/platform/problem"
 )
-
-// TxRunner runs fn inside one PostgreSQL transaction.
-// Implemented by *platform/db.DB; the ctx passed to fn carries the tx so every
-// repository call (and IAM's Registrar, via platform/db.Querier) joins it.
-type TxRunner interface {
-	WithTx(ctx context.Context, fn func(ctx context.Context) error) error
-}
 
 // ClassRepo persists org.classes.
 type ClassRepo interface {
@@ -145,11 +146,6 @@ type RosterImportRepo interface {
 // rule). Visibility per 《权限与可见性》 lives in IAM's projection: no student_id.
 type UserSummary = iamapp.UserSummary
 
-// UserReader loads user summaries by id (implemented by IAM).
-type UserReader interface {
-	GetUsersByIDs(ctx context.Context, userIDs []string) ([]UserSummary, error)
-}
-
 // IAMReader is IAM's cross-domain read port (student ids -> user ids).
 type IAMReader interface {
 	GetUsersByStudentIDs(ctx context.Context, studentIDs []string) (map[string]string, error)
@@ -160,4 +156,73 @@ type IAMReader interface {
 // import also rolls the names back. ELECTIVE imports never call it.
 type NameSyncer interface {
 	SyncNamesFromRoster(ctx context.Context, updates map[string]string) error
+}
+
+// writeAudit emits one best-effort audit record (ADR-009: never joins the
+// business transaction, never turns success into failure).
+func writeAudit(ctx context.Context, logger *slog.Logger, writer audit.Writer, actor authz.Principal, action, targetType, targetID string, detail any) {
+	entry := audit.Entry{
+		ActorName:  actor.Name,
+		ActorRole:  string(actor.Role),
+		Action:     action,
+		TargetType: targetType,
+		TargetID:   targetID,
+		RequestID:  problem.TraceID(ctx),
+	}
+	if actor.UserID != "" {
+		if id, err := uuid.Parse(actor.UserID); err == nil {
+			entry.ActorID = &id
+		}
+	}
+	if detail != nil {
+		if raw, err := json.Marshal(detail); err == nil {
+			entry.Detail = raw
+		}
+	}
+	audit.BestEffort(ctx, logger, writer, entry)
+}
+
+// newID returns a UUIDv7 (platform/ids equivalent for ORG rows).
+func newID() (string, error) {
+	id, err := uuid.NewV7()
+	if err != nil {
+		return "", err
+	}
+	return id.String(), nil
+}
+
+// AsProblem translates ORG domain errors into problem+json errors.
+//
+// It lives in app (not in the HTTP adapter) because both the private HTTP
+// handler and the claim registrar adapter (called by IAM's public handler) must
+// render the same status/code.
+//
+// Status choice (project owner ruling): roster data pointing at a missing or
+// archived class is UNPROCESSABLE (422) — the data does not satisfy a
+// precondition. 409 stays reserved for state/CAS conflicts and duplicates.
+//
+// The rendered detail keeps the *outer* message, not just the inner domain
+// message: the roster parser wraps row failures as "文件 X：第 N 行：…" and
+// 《班级与名单》 #6 requires the file+line in the response, so unwrapping to
+// de.Message would drop exactly the part an admin needs to fix the file.
+func AsProblem(err error) error {
+	var de *domain.Error
+	if !errors.As(err, &de) {
+		return err
+	}
+	detail := err.Error()
+	switch de.Code {
+	case domain.CodeInvalidArgument:
+		return problem.ErrInvalid(detail)
+	case domain.CodeNotFound:
+		return problem.ErrNotFound(detail)
+	case domain.CodeAlreadyExists:
+		return problem.ErrConflict(problem.AlreadyExists, detail)
+	case domain.CodeFailedPrecondition:
+		return problem.ErrConflict(problem.FailedPrecondition, detail)
+	case domain.CodeUnprocessable:
+		return problem.ErrUnprocessable(detail)
+	default:
+		return err
+	}
 }

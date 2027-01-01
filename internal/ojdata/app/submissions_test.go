@@ -1,6 +1,6 @@
 package app
 
-// OJD 提交分页的 limit+1 判定：末页不再多发一个 next（L2）。
+// OJD 提交分页的 limit+1 判定：末页不多发一个 next（L2）。
 
 import (
 	"context"

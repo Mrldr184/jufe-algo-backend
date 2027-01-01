@@ -58,8 +58,8 @@ func newPlatformRouterWithGeneratedHandlers(t *testing.T) *httpapi.Router {
 	})
 }
 
-// TestPlatformRouter405FromInnerMuxIsProblem is the B-1 regression: a method that
-// only the INNER generated mux rejects used to leak `405 text/plain`.
+// TestPlatformRouter405FromInnerMuxIsProblem covers a method that only the INNER
+// generated mux rejects: it must answer problem+json, not `405 text/plain`.
 func TestPlatformRouter405FromInnerMuxIsProblem(t *testing.T) {
 	router := newPlatformRouterWithGeneratedHandlers(t)
 	recorder := httptest.NewRecorder()
@@ -101,8 +101,8 @@ func TestPlatformRouter405UnderPrivatePrefix(t *testing.T) {
 	assertCode(t, recorder.Body.String(), problem.MethodNotAllowed)
 }
 
-// TestPlatformRouter404FromInnerMuxIsProblem is the B-2 regression: unknown paths
-// under a mounted subtree used to return `404 text/plain`.
+// TestPlatformRouter404FromInnerMuxIsProblem covers unknown paths under a mounted
+// subtree: they must answer problem+json, not `404 text/plain`.
 func TestPlatformRouter404FromInnerMuxIsProblem(t *testing.T) {
 	router := newPlatformRouterWithGeneratedHandlers(t)
 	recorder := httptest.NewRecorder()

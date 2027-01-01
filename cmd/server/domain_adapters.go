@@ -16,85 +16,10 @@ import (
 	ojdataapp "jufe-algo/internal/ojdata/app"
 	ojiapp "jufe-algo/internal/oji/app"
 	orgapp "jufe-algo/internal/org/app"
-	"jufe-algo/internal/platform/authz"
 	"jufe-algo/internal/platform/problem"
-	"jufe-algo/internal/platform/session"
 	taskapp "jufe-algo/internal/task/app"
 	teamapp "jufe-algo/internal/team/app"
 )
-
-// --- principals ------------------------------------------------------------
-
-// sessionUser is the authenticated caller resolved once from the session + IAM reader.
-type sessionUser struct {
-	ID       string
-	Name     string
-	Username string
-	Role     authz.Role
-}
-
-// resolveSessionUser loads the caller for every principal adapter below so OJD, TASK
-// and TEAM cannot drift in how they read the session. A missing IAM row keeps the
-// STUDENT fallback (never elevates); a reader error is propagated, not swallowed.
-func resolveSessionUser(ctx context.Context, sessions *session.Manager, reader *iamapp.Reader) (sessionUser, error) {
-	userID := sessions.UserID(ctx)
-	if userID == "" {
-		return sessionUser{}, problem.ErrUnauthenticated("请先登录。")
-	}
-	user := sessionUser{ID: userID, Role: authz.RoleStudent}
-	users, err := reader.GetUsersByIDs(ctx, []string{userID})
-	if err != nil {
-		return sessionUser{}, err
-	}
-	if len(users) > 0 {
-		user.Name = users[0].Name
-		user.Username = users[0].Username
-		user.Role = authz.Role(users[0].Role)
-	}
-	return user, nil
-}
-
-// ojdataPrincipalResolver maps the session user onto an OJD principal (role from the
-// IAM reader; OJD never reads iam.users directly, ADR-019).
-func ojdataPrincipalResolver(sessions *session.Manager, reader *iamapp.Reader) func(context.Context) (ojdataapp.Principal, error) {
-	return func(ctx context.Context) (ojdataapp.Principal, error) {
-		user, err := resolveSessionUser(ctx, sessions, reader)
-		if err != nil {
-			return ojdataapp.Principal{}, err
-		}
-		return ojdataapp.Principal{UserID: user.ID, Role: string(user.Role)}, nil
-	}
-}
-
-// taskPrincipalResolver maps the session user onto TASK's actor. TASK's audit rows
-// carry a display-name snapshot and the request id, so both are filled here.
-func taskPrincipalResolver(sessions *session.Manager, reader *iamapp.Reader) func(context.Context) (taskapp.Actor, error) {
-	return func(ctx context.Context) (taskapp.Actor, error) {
-		user, err := resolveSessionUser(ctx, sessions, reader)
-		if err != nil {
-			return taskapp.Actor{}, err
-		}
-		name := user.Name
-		if name == "" {
-			name = user.Username
-		}
-		return taskapp.Actor{
-			ID: user.ID, Name: name, Role: user.Role, RequestID: problem.TraceID(ctx),
-		}, nil
-	}
-}
-
-// teamPrincipalResolver maps the session user onto TEAM's authz principal. TEAM's
-// handler loads the audit display name itself (best-effort), so only id + role here.
-func teamPrincipalResolver(sessions *session.Manager, reader *iamapp.Reader) func(context.Context) (authz.Principal, error) {
-	return func(ctx context.Context) (authz.Principal, error) {
-		user, err := resolveSessionUser(ctx, sessions, reader)
-		if err != nil {
-			return authz.Principal{}, err
-		}
-		return authz.Principal{UserID: user.ID, Role: user.Role}, nil
-	}
-}
 
 // --- ORG -> OJD class reader -----------------------------------------------
 
@@ -102,8 +27,8 @@ func teamPrincipalResolver(sessions *session.Manager, reader *iamapp.Reader) fun
 //
 // OJD's port wants (brief, ok, error): a missing class is ok=false (the handler then
 // renders 404) while a real failure stays an error. Without this adapter the
-// composition root passed a nil interface and GET /api/classes/{id}/statistics
-// panicked at request time (W3 gap, fixed in W4 wiring).
+// composition root must wire this adapter so GET /api/classes/{id}/statistics
+// does not panic on a nil interface at request time.
 type orgClassMembers struct{ reader *orgapp.Reader }
 
 // ClassBrief loads one class; ORG's NotFound becomes ok=false.

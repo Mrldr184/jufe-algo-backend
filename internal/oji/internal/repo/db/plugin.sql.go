@@ -15,41 +15,50 @@ import (
 
 const activatePluginAuthorization = `-- name: ActivatePluginAuthorization :one
 UPDATE oj.plugin_authorizations AS a
-SET status = 'ACTIVE', token_hash = $4, consumed_at = now(),
-    expires_at = $5, last_used_at = now(), client_kind = COALESCE($6, client_kind),
-    client_version = COALESCE($7, client_version)
-WHERE a.code_hash = $1 AND a.consumed_at IS NULL AND a.status = 'PENDING'
-  AND (a.code_expires_at IS NULL OR a.code_expires_at > now())
+SET status = 'ACTIVE', token_hash = $1::text,
+    consumed_at = $2::timestamptz,
+    expires_at = $3::timestamptz,
+    last_used_at = $2::timestamptz,
+    client_kind = COALESCE($4::text, client_kind),
+    client_version = COALESCE($5::text, client_version)
+WHERE a.code_hash = $6::text AND a.consumed_at IS NULL AND a.status = 'PENDING'
+  AND (a.code_expires_at IS NULL OR a.code_expires_at > $2::timestamptz)
   AND NOT EXISTS (
     SELECT 1 FROM oj.plugin_authorizations p
-    WHERE p.user_id = $2 AND p.platform = $3 AND p.status = 'ACTIVE'
+    WHERE p.user_id = $7::uuid AND p.platform = $8::text
+      AND p.status = 'ACTIVE' AND p.revoked_at IS NULL
+      AND p.expires_at IS NOT NULL AND p.expires_at > $2::timestamptz
       AND p.id <> a.id
   )
 RETURNING id, user_id, platform, status, token_hash, scope, code_hash, claim_code_hash, challenge, challenge_method, client_kind, client_version, risk_version, code_expires_at, claimed_at, consumed_at, expires_at, revoked_at, last_used_at, created_at, account
 `
 
 type ActivatePluginAuthorizationParams struct {
-	CodeHash      pgtype.Text `json:"code_hash"`
-	UserID        uuid.UUID   `json:"user_id"`
-	Platform      string      `json:"platform"`
-	TokenHash     pgtype.Text `json:"token_hash"`
-	ExpiresAt     *time.Time  `json:"expires_at"`
+	TokenHash     string      `json:"token_hash"`
+	Now           time.Time   `json:"now"`
+	ExpiresAt     time.Time   `json:"expires_at"`
 	ClientKind    pgtype.Text `json:"client_kind"`
 	ClientVersion pgtype.Text `json:"client_version"`
+	CodeHash      string      `json:"code_hash"`
+	UserID        uuid.UUID   `json:"user_id"`
+	Platform      string      `json:"platform"`
 }
 
-// code + PKCE 交换：一次性（consumed_at 为空）且未过期才成功。
-// 原子守卫（《数据从哪里来》）：同一 (user_id, platform) 已有其它 ACTIVE 授权时本次交换失败
-// （0 行 → 上层按 ALREADY_EXISTS 409 回答）；被拒行保持 PENDING，撤销旧 token 后可重试。
+// code + PKCE 交换：一次性（consumed_at 为空）且未过期才成功；所有时间都用调用方传入的
+// now（与应用注入时钟一致，避免 DB now() 与应用判定跨过期边界不一致）。
+// 原子守卫（《数据从哪里来》）：同一 (user_id, platform) 已有其它生效中（ACTIVE 且未过期
+// 未撤销）的授权时本次交换失败（0 行 → 上层按 ALREADY_EXISTS 409 回答）；被拒行保持 PENDING，
+// 撤销旧 token 或等待其过期后可重试。
 func (q *Queries) ActivatePluginAuthorization(ctx context.Context, arg ActivatePluginAuthorizationParams) (OjPluginAuthorization, error) {
 	row := q.db.QueryRow(ctx, activatePluginAuthorization,
-		arg.CodeHash,
-		arg.UserID,
-		arg.Platform,
 		arg.TokenHash,
+		arg.Now,
 		arg.ExpiresAt,
 		arg.ClientKind,
 		arg.ClientVersion,
+		arg.CodeHash,
+		arg.UserID,
+		arg.Platform,
 	)
 	var i OjPluginAuthorization
 	err := row.Scan(
@@ -81,19 +90,26 @@ func (q *Queries) ActivatePluginAuthorization(ctx context.Context, arg ActivateP
 const activePluginAuthorizationExists = `-- name: ActivePluginAuthorizationExists :one
 SELECT EXISTS (
   SELECT 1 FROM oj.plugin_authorizations
-  WHERE user_id = $1 AND platform = $2 AND status = 'ACTIVE'
+  WHERE user_id = $1::uuid
+    AND platform = $2::text
+    AND status = 'ACTIVE'
+    AND revoked_at IS NULL
+    AND expires_at IS NOT NULL
+    AND expires_at > $3::timestamptz
 )
 `
 
 type ActivePluginAuthorizationExistsParams struct {
 	UserID   uuid.UUID `json:"user_id"`
 	Platform string    `json:"platform"`
+	Now      time.Time `json:"now"`
 }
 
-// 同一 (user, platform) 是否已有 ACTIVE（生效中的 device token）。
-// private.yaml#postPluginAuthorization：同平台已有 ACTIVE 授权时再次发起授权返回 409（需先撤销）。
+// 同一 (user, platform) 是否已有生效中的授权（ACTIVE 且未撤销未过期，与 EffectiveAuthorizationStatus 同口径）。
+// private.yaml#postPluginAuthorization：同平台已有生效中的授权时再次发起授权返回 409（需先撤销）；
+// 已过期未撤销的 ACTIVE 行不阻挡重新授权/激活。
 func (q *Queries) ActivePluginAuthorizationExists(ctx context.Context, arg ActivePluginAuthorizationExistsParams) (bool, error) {
-	row := q.db.QueryRow(ctx, activePluginAuthorizationExists, arg.UserID, arg.Platform)
+	row := q.db.QueryRow(ctx, activePluginAuthorizationExists, arg.UserID, arg.Platform, arg.Now)
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err
@@ -102,21 +118,33 @@ func (q *Queries) ActivePluginAuthorizationExists(ctx context.Context, arg Activ
 const activePluginAuthorizationExistsExcept = `-- name: ActivePluginAuthorizationExistsExcept :one
 SELECT EXISTS (
   SELECT 1 FROM oj.plugin_authorizations
-  WHERE user_id = $1 AND platform = $2 AND status = 'ACTIVE' AND id <> $3
+  WHERE user_id = $1::uuid
+    AND platform = $2::text
+    AND status = 'ACTIVE'
+    AND revoked_at IS NULL
+    AND expires_at IS NOT NULL
+    AND expires_at > $3::timestamptz
+    AND id <> $4::uuid
 )
 `
 
 type ActivePluginAuthorizationExistsExceptParams struct {
 	UserID   uuid.UUID `json:"user_id"`
 	Platform string    `json:"platform"`
+	Now      time.Time `json:"now"`
 	ID       uuid.UUID `json:"id"`
 }
 
-// 同 (user, platform) 是否已有其它 ACTIVE（排除正在交换的这一条）。
-// token 交换的守卫 UPDATE 返回 0 行时，用它区分「被 ACTIVE 挡住(409)」与
-// 「code 失效/已消费(422)」；不能把自身 ACTIVE 误判成冲突。
+// 同 (user, platform) 是否已有其它生效中的授权（排除正在交换的这一条）。
+// token 交换的守卫 UPDATE 返回 0 行时，用它区分「被生效中的 ACTIVE 挡住(409)」与
+// 「code 失效/已消费(422)」；不能把自身 ACTIVE 误判成冲突，过期旧行也不算阻挡。
 func (q *Queries) ActivePluginAuthorizationExistsExcept(ctx context.Context, arg ActivePluginAuthorizationExistsExceptParams) (bool, error) {
-	row := q.db.QueryRow(ctx, activePluginAuthorizationExistsExcept, arg.UserID, arg.Platform, arg.ID)
+	row := q.db.QueryRow(ctx, activePluginAuthorizationExistsExcept,
+		arg.UserID,
+		arg.Platform,
+		arg.Now,
+		arg.ID,
+	)
 	var exists bool
 	err := row.Scan(&exists)
 	return exists, err

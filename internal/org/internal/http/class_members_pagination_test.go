@@ -58,12 +58,17 @@ func classMembersHandler(ids []string) *PrivateHandler {
 		})
 	}
 	reader := orgapp.NewReader(&classAuthFakeRepo{classes: classes}, &classMembersFakeRepo{ids: ids})
-	return NewPrivateHandler(nil, nil, nil, reader, stubUsers{summaries: summaries}, stubSession{userID: classAuthUserID})
+	return NewPrivateHandler(nil, nil, nil, reader, stubUsers{summaries: summaries})
+}
+
+// adminContext is the request context of the ADMIN caller the handler knows.
+func adminContext() context.Context {
+	return principalContext(classAuthUserID, "ADMIN", "测试管理员", "")
 }
 
 func memberPage(t *testing.T, h *PrivateHandler, limit int, cursor *string) privateapi.UsersPage {
 	t.Helper()
-	resp, err := h.GetClassMembers(context.Background(), privateapi.GetClassMembersRequestObject{
+	resp, err := h.GetClassMembers(adminContext(), privateapi.GetClassMembersRequestObject{
 		Id: openapi_types.UUID(uuid.MustParse(classAuthClassID)), Params: privateapi.GetClassMembersParams{Limit: &limit, Cursor: cursor},
 	})
 	if err != nil {
@@ -72,7 +77,7 @@ func memberPage(t *testing.T, h *PrivateHandler, limit int, cursor *string) priv
 	return privateapi.UsersPage(resp.(privateapi.GetClassMembers200JSONResponse))
 }
 
-func cursorFromLink(t *testing.T, link *string) *string {
+func parsedLink(t *testing.T, link *string) *url.URL {
 	t.Helper()
 	if link == nil {
 		t.Fatal("link = nil, want URL")
@@ -81,7 +86,12 @@ func cursorFromLink(t *testing.T, link *string) *string {
 	if err != nil {
 		t.Fatalf("parse link %q: %v", *link, err)
 	}
-	cursor := parsed.Query().Get("cursor")
+	return parsed
+}
+
+func cursorFromLink(t *testing.T, link *string) *string {
+	t.Helper()
+	cursor := parsedLink(t, link).Query().Get("cursor")
 	if cursor == "" {
 		t.Fatalf("link %q has no cursor", *link)
 	}
@@ -120,8 +130,7 @@ func TestClassMembersPrevLastAreRealLinks(t *testing.T) {
 	if second.Prev == nil {
 		t.Fatal("second page prev = nil, want link back to the first page")
 	}
-	prev := cursorFromLinkOrEmpty(t, second.Prev)
-	if prev != "" {
+	if prev := parsedLink(t, second.Prev).Query().Get("cursor"); prev != "" {
 		t.Fatalf("second page prev cursor = %q, want the first page without cursor", prev)
 	}
 	if second.Last != first.Last {
@@ -153,31 +162,11 @@ func TestClassMembersSinglePageLastIsFirst(t *testing.T) {
 	}
 }
 
-func cursorFromLinkOrEmpty(t *testing.T, link *string) string {
-	t.Helper()
-	if link == nil {
-		t.Fatal("link = nil, want URL")
-	}
-	parsed, err := url.Parse(*link)
-	if err != nil {
-		t.Fatalf("parse link %q: %v", *link, err)
-	}
-	return parsed.Query().Get("cursor")
-}
-
 // cursorFromLast parses the non-null string last URL (empty string = unknown).
 func cursorFromLast(t *testing.T, link string) *string {
 	t.Helper()
 	if link == "" {
 		t.Fatal("last = empty string, want a real last-page URL")
 	}
-	parsed, err := url.Parse(link)
-	if err != nil {
-		t.Fatalf("parse last %q: %v", link, err)
-	}
-	cursor := parsed.Query().Get("cursor")
-	if cursor == "" {
-		t.Fatalf("last %q has no cursor", link)
-	}
-	return &cursor
+	return cursorFromLink(t, &link)
 }

@@ -42,7 +42,7 @@ func (in UpdateArticleInput) HasAny() bool {
 //  3. staff pin (teacher/admin; global <= 3, advisory lock + count)
 //
 // status + content in one request is 422 (project owner ruling).
-func (s *Service) UpdateArticle(ctx context.Context, actor Actor, articleID string, input UpdateArticleInput) (ArticleDetail, error) {
+func (s *Service) UpdateArticle(ctx context.Context, actor authz.Principal, articleID string, input UpdateArticleInput) (ArticleDetail, error) {
 	if err := domain.CheckPatchCombination(input.Status != nil, input.HasContent()); err != nil {
 		return ArticleDetail{}, AsProblem(err)
 	}
@@ -90,7 +90,7 @@ func (s *Service) UpdateArticle(ctx context.Context, actor Actor, articleID stri
 }
 
 // applyContent rewrites the author-owned content block and re-enters review.
-func (s *Service) applyContent(ctx context.Context, actor Actor, current domain.Article, input UpdateArticleInput) (domain.Article, error) {
+func (s *Service) applyContent(ctx context.Context, actor authz.Principal, current domain.Article, input UpdateArticleInput) (domain.Article, error) {
 	if err := domain.CheckContentEditor(actor.UserID, current); err != nil {
 		return domain.Article{}, err
 	}
@@ -129,7 +129,7 @@ func (s *Service) applyContent(ctx context.Context, actor Actor, current domain.
 }
 
 // applyReview applies one staff review transition and records its audit row.
-func (s *Service) applyReview(ctx context.Context, actor Actor, current domain.Article, input UpdateArticleInput) (domain.Article, pendingAudit, error) {
+func (s *Service) applyReview(ctx context.Context, actor authz.Principal, current domain.Article, input UpdateArticleInput) (domain.Article, pendingAudit, error) {
 	if !s.can(actor, authz.CultureReview) {
 		return domain.Article{}, pendingAudit{}, domain.Forbidden("没有审核文章的权限。")
 	}
@@ -163,7 +163,7 @@ func (s *Service) applyReview(ctx context.Context, actor Actor, current domain.A
 }
 
 // applyPin flips the pin flag under the advisory lock, enforcing the 3-pin budget.
-func (s *Service) applyPin(ctx context.Context, actor Actor, current domain.Article, pinned bool) (domain.Article, pendingAudit, error) {
+func (s *Service) applyPin(ctx context.Context, actor authz.Principal, current domain.Article, pinned bool) (domain.Article, pendingAudit, error) {
 	if !s.can(actor, authz.CulturePin) {
 		return domain.Article{}, pendingAudit{}, domain.Forbidden("只有教师或管理员可以置顶文章。")
 	}

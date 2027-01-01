@@ -1,6 +1,6 @@
 package contract_test
 
-// 独立验证（t23）· 私信接口 deprecated 过渡（契约纪律：先标 deprecated，下个版本删除）。
+// 私信接口 deprecated 过渡（契约纪律：先标 deprecated，下个版本删除）。
 //
 // 期望来源：private.yaml 的 5 个 operation（getConversations / postConversation /
 // patchConversation / getConversationMessages / postConversationMessage）必须

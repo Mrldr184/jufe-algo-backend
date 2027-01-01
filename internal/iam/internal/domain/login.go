@@ -7,6 +7,7 @@ package domain
 import (
 	"strings"
 
+	"jufe-algo/internal/platform/authz"
 	"jufe-algo/internal/platform/problem"
 )
 
@@ -19,11 +20,14 @@ const (
 )
 
 // Roles from iam.users.role CHECK (《数据长什么样》).
+//
+// The vocabulary is owned by platform/authz (the policy table keys on it); IAM's
+// account rules re-export it so the two can never drift apart.
 const (
-	RoleStudent   = "STUDENT"
-	RoleAssistant = "ASSISTANT"
-	RoleAdmin     = "ADMIN"
-	RoleTeacher   = "TEACHER"
+	RoleStudent   = string(authz.RoleStudent)
+	RoleAssistant = string(authz.RoleAssistant)
+	RoleAdmin     = string(authz.RoleAdmin)
+	RoleTeacher   = string(authz.RoleTeacher)
 )
 
 // Password length bounds. ADR-017 fixes 10..128 and internal/adm/seed enforces the

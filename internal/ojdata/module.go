@@ -10,6 +10,8 @@ import (
 
 	"github.com/jackc/pgx/v5/pgxpool"
 
+	privateapi "jufe-algo/api/gen/go/private"
+	iamapp "jufe-algo/internal/iam/app"
 	"jufe-algo/internal/ojdata/app"
 	"jufe-algo/internal/ojdata/internal/achievement"
 	ojdatahttp "jufe-algo/internal/ojdata/internal/http"
@@ -17,6 +19,7 @@ import (
 	"jufe-algo/internal/ojdata/worker"
 	"jufe-algo/internal/platform/clock"
 	"jufe-algo/internal/platform/ids"
+	"jufe-algo/internal/platform/tx"
 )
 
 // Deps are the collaborators cmd/server injects.
@@ -24,19 +27,17 @@ type Deps struct {
 	Pool       *pgxpool.Pool
 	Clock      clock.Clock
 	IDs        *ids.Generator
-	TxRunner   app.TxRunner
+	Tx         tx.Runner
 	SignalSink app.SignalSink
 	Logger     *slog.Logger
-	// Principal resolves the authenticated caller (session + IAM reader).
-	Principal ojdatahttp.PrincipalResolver
 	// ClassMembers is ORG's app Reader adapter (class brief + member ids).
 	ClassMembers app.ClassMemberSource
 	// Teams is TEAM's app Reader adapter: team statistics resolve the team header
-	// through TEAM's read port instead of reading team.teams directly (W4 / R-W4-3).
+	// through TEAM's read port instead of reading team.teams directly.
 	Teams app.TeamLookup
 	// UserReader and OrgReader are IAM/ORG's app Readers. The contest matrix fills
 	// display fields through them instead of joining iam/org in SQL (ADR-019).
-	UserReader app.UserReader
+	UserReader iamapp.UserDirectory
 	OrgReader  app.OrgReader
 	// BoundPlatforms is OJI's binding read port: /statistics/platforms decides
 	// bound from the binding relation, and OJD must never read oj.platform_accounts
@@ -93,7 +94,7 @@ type Module struct {
 	// TaskJudge is the narrow batch read port TASK's judging engine consumes
 	// (《任务》). It is the repo implementation, not an HTTP surface.
 	TaskJudge app.TaskJudgeSource
-	// UserPurger removes all OJD rows on account deletion (《用户与登录》 / 06 W2-07).
+	// UserPurger removes all OJD rows on account deletion (《用户与登录》).
 	// It is distinct from Purger (OJI unbind) and satisfies iam.app.Purger.
 	UserPurger app.UserDataPurger
 	// Report is OJD's read-only period-report source port.
@@ -105,14 +106,14 @@ func New(deps Deps) *Module {
 	store := repo.New(deps.Pool)
 	submissions := app.NewSubmissionService(store)
 	statistics := app.NewStatisticsService(store, deps.Clock, deps.BoundPlatforms)
-	ingest := app.NewIngestService(store, deps.TxRunner, deps.Clock, idAdapter{deps.IDs})
+	ingest := app.NewIngestService(store, deps.Tx, deps.Clock, deps.IDs)
 	resolve := app.NewResolveService()
-	rankings := app.NewRankingService(store, deps.TxRunner, deps.IDs, deps.Clock, deps.Logger)
+	rankings := app.NewRankingService(store, deps.Tx, deps.IDs, deps.Clock, deps.Logger)
 	contests := app.NewContestService(store, store, deps.Clock)
-	contestWriter := app.NewContestWriteService(store, deps.TxRunner, deps.Clock)
+	contestWriter := app.NewContestWriteService(store, deps.Tx, deps.Clock)
 	contestAggregates := app.NewContestAggregateService(store, deps.UserReader, deps.OrgReader)
 	achievements := achievement.NewService(repo.NewAchievementStore(deps.Pool, deps.Clock.Now), deps.Clock.Now)
-	// Signals 作业的产出就是 ojdata.achievement_unlocks（W3b-06）：sink 缺省指向 OJD 自己
+	// Signals 作业的产出就是 ojdata.achievement_unlocks：sink 缺省指向 OJD 自己
 	// 的成就写入实现，避免组合根漏注入时作业静默变成 dry-run（历史缺陷：成就永远不落库）。
 	signalSink := deps.SignalSink
 	if signalSink == nil {
@@ -121,13 +122,13 @@ func New(deps Deps) *Module {
 	signals := app.NewSignalsService(store, deps.Clock, signalSink, deps.Logger)
 	// 未解锁成就没有落库位置（《数据长什么样》），GET /api/achievements 的进度只能读时现算。
 	achievementProgress := app.NewAchievementProgressService(store, deps.Clock)
-	contestBackfill := app.NewContestBackfillService(store, deps.TxRunner, deps.Clock)
+	contestBackfill := app.NewContestBackfillService(store, deps.Tx, deps.Clock)
 	teamStats := app.NewTeamStatsService(deps.Teams, store, deps.Clock)
 	classStats := app.NewClassStatisticsService(deps.ClassMembers, store, store, store, deps.Clock)
-	handler := ojdatahttp.New(submissions, statistics, rankings, contests, resolve, deps.Principal, deps.Clock)
-	return &Module{Handler: handler, Purger: store, TeamStats: &TeamStatsOJDHandler{inner: ojdatahttp.NewTeamStatsHandler(teamStats, deps.Principal)},
-		ClassStats:   &ClassStatsOJDHandler{inner: ojdatahttp.NewClassStatsHandler(classStats, deps.Principal)},
-		ClassMembers: deps.ClassMembers, Achievements: &AchievementOJDHandler{inner: ojdatahttp.NewAchievementHandler(achievements, achievementProgress, deps.Principal, deps.Logger)},
+	handler := ojdatahttp.New(submissions, statistics, rankings, contests, resolve, deps.Clock)
+	return &Module{Handler: handler, Purger: store, TeamStats: &TeamStatsOJDHandler{inner: ojdatahttp.NewTeamStatsHandler(teamStats)},
+		ClassStats:   &ClassStatsOJDHandler{inner: ojdatahttp.NewClassStatsHandler(classStats)},
+		ClassMembers: deps.ClassMembers, Achievements: &AchievementOJDHandler{inner: ojdatahttp.NewAchievementHandler(achievements, achievementProgress, deps.Logger)},
 		Export:          app.NewExportService(store),
 		Private:         newPrivateOJDHandler(handler),
 		RankingWorker:   worker.NewRankingWorker(rankings, deps.Logger),
@@ -141,18 +142,45 @@ func New(deps Deps) *Module {
 		SubmissionCounts: app.NewSubmissionCountService(store)}
 }
 
-// idAdapter adapts platform/ids to the narrow app port.
-type idAdapter struct{ generator *ids.Generator }
-
-// NewID mints one UUIDv7 and returns its string form.
-func (a idAdapter) NewID() (string, error) {
-	value, err := a.generator.New()
-	if err != nil {
-		return "", err
-	}
-	return value.String(), nil
-}
-
 // WaitForReady is a compile-time artifact so ctx stays imported; it can go once
 // this file needs context.Context for a real constructor.
 var _ = context.Background
+
+// AchievementOJDHandler re-exports the achievement operation for cmd/server.
+//
+// Separate type name (not PrivateHandler) so the composition root can embed it
+// beside the other OJD handler without an embedded-field collision.
+
+// AchievementOJDHandler implements GET /api/achievements.
+type AchievementOJDHandler struct {
+	inner *ojdatahttp.AchievementHandler
+}
+
+// GetAchievements implements the contract operation.
+func (h *AchievementOJDHandler) GetAchievements(ctx context.Context, request privateapi.GetAchievementsRequestObject) (privateapi.GetAchievementsResponseObject, error) {
+	return h.inner.GetAchievements(ctx, request)
+}
+
+// ClassStatsOJDHandler re-exports the class statistics operation for cmd/server.
+
+// ClassStatsOJDHandler implements GET /api/classes/{id}/statistics.
+type ClassStatsOJDHandler struct {
+	inner *ojdatahttp.ClassStatsHandler
+}
+
+// GetClassStatistics implements the contract operation.
+func (h *ClassStatsOJDHandler) GetClassStatistics(ctx context.Context, request privateapi.GetClassStatisticsRequestObject) (privateapi.GetClassStatisticsResponseObject, error) {
+	return h.inner.GetClassStatistics(ctx, request)
+}
+
+// TeamStatsOJDHandler re-exports the team statistics operation for cmd/server.
+
+// TeamStatsOJDHandler implements GET /api/teams/{id}/statistics.
+type TeamStatsOJDHandler struct {
+	inner *ojdatahttp.TeamStatsHandler
+}
+
+// GetTeamStatistics implements the contract operation.
+func (h *TeamStatsOJDHandler) GetTeamStatistics(ctx context.Context, request privateapi.GetTeamStatisticsRequestObject) (privateapi.GetTeamStatisticsResponseObject, error) {
+	return h.inner.GetTeamStatistics(ctx, request)
+}

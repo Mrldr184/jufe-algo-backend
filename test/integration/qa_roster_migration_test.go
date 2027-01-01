@@ -2,7 +2,7 @@
 
 package integration_test
 
-// 独立验证（t9）：从 A 核心之前的结构（00002，仍有 roster_batches/entries）升级到
+// 从旧结构（00002，仍有 roster_batches/entries）升级到
 // 最新迁移——旧表与测试数据必须被删除、不回填，新表建立（《数据长什么样》、01 ）。
 // 单独验证「当前库 migrate」路径，而不只是空库迁移。
 

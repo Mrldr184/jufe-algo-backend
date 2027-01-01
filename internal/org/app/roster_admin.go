@@ -16,6 +16,10 @@ import (
 
 	"jufe-algo/internal/org/internal/domain"
 	"jufe-algo/internal/platform/audit"
+
+	"jufe-algo/internal/platform/tx"
+
+	iamapp "jufe-algo/internal/iam/app"
 )
 
 // claimLookupChunk bounds one IAM student-id batch (the port takes a slice; do not
@@ -33,9 +37,9 @@ type RosterAdminDeps struct {
 	// never interleave (the log itself is history and stays untouched).
 	Imports RosterImportRepo
 	IAM     IAMReader
-	Users   UserReader
+	Users   iamapp.UserDirectory
 	Names   NameSyncer
-	Tx      TxRunner
+	Tx      tx.Runner
 	Audit   audit.Writer
 	Logger  *slog.Logger
 }
@@ -51,9 +55,9 @@ type RosterAdminService struct {
 	classes     ClassRepo
 	imports     RosterImportRepo
 	iam         IAMReader
-	users       UserReader
+	users       iamapp.UserDirectory
 	names       NameSyncer
-	tx          TxRunner
+	tx          tx.Runner
 	audit       audit.Writer
 	logger      *slog.Logger
 }

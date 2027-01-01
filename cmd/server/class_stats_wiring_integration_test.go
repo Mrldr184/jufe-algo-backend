@@ -4,8 +4,8 @@ package main
 
 // 装配回归锁：GET /api/classes/{id}/statistics 必须通过**真实组合根**返回 200。
 //
-// WHY（为什么必须走 newDomains）：W3 组合根把 ojdata.Deps.ClassMembers 传成了 nil，
-// 该接口在请求期才被调用，于是端点 panic 成 500 —— 适配器本身是平凡的，单元测试
+// WHY（为什么必须走 newDomains）：组合根必须把 ojdata.Deps.ClassMembers 接上；
+// 该接口在请求期才被调用，漏接线时端点 panic 成 500。适配器本身是平凡的，单元测试
 // 看不见「忘了赋值」这种装配错误。只有把 newDomains 真正构造出来打一次请求，才能
 // 锁住这条接线（与 cmd/server/router_wiring_test.go 的思路一致：测组合根本身）。
 //
@@ -23,6 +23,7 @@ import (
 	openapi_types "github.com/oapi-codegen/runtime/types"
 
 	privateapi "jufe-algo/api/gen/go/private"
+	"jufe-algo/internal/platform/authz"
 	"jufe-algo/internal/platform/db"
 	"jufe-algo/internal/platform/session"
 	"jufe-algo/test/testutil"
@@ -46,8 +47,10 @@ func TestIntegrationClassStatisticsWiringReturns200(t *testing.T) {
 	t.Cleanup(database.Close)
 
 	classID, userID := seedWiringClass(t, ctx, database)
+	// newDomains 需要会话管理器作为组合根依赖；本用例不走会话中间件。
 	sessions := session.NewManager(memstore.New(), session.Options{})
-	authCtx := loginAs(t, sessions, userID)
+	// 私有 handler 读取平台路由器每请求解析的 Principal；直接调用时须注入同角色调用者。
+	authCtx := testutil.PrincipalContext(ctx, authz.Principal{UserID: userID.String(), Role: authz.RoleStudent})
 
 	modules := newDomains(database, logger, sessions)
 	response, err := modules.ojdata.ClassStats.GetClassStatistics(authCtx,
@@ -89,25 +92,4 @@ func seedWiringClass(t *testing.T, ctx context.Context, database *db.DB) (uuid.U
 		}
 	}
 	return classID, userID
-}
-
-// loginAs stamps a session context for userID (Load/Commit without HTTP middleware).
-func loginAs(t *testing.T, sessions *session.Manager, userID uuid.UUID) context.Context {
-	t.Helper()
-	base, err := sessions.Load(context.Background(), "")
-	if err != nil {
-		t.Fatalf("load session: %v", err)
-	}
-	if _, err := sessions.Login(base, userID.String(), 1, false); err != nil {
-		t.Fatalf("login: %v", err)
-	}
-	token, _, err := sessions.Commit(base)
-	if err != nil {
-		t.Fatalf("commit session: %v", err)
-	}
-	authCtx, err := sessions.Load(context.Background(), token)
-	if err != nil {
-		t.Fatalf("reload session: %v", err)
-	}
-	return authCtx
 }

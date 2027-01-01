@@ -31,13 +31,8 @@ type OrgSource interface {
 	GetClassBrief(ctx context.Context, classID string) (orgapp.ClassBrief, error)
 }
 
-// UserSource is IAM's batch user projection.
-type UserSource interface {
-	GetUsersByIDs(ctx context.Context, userIDs []string) ([]iamapp.UserSummary, error)
-}
-
 // StudentIDSource is IAM's staff-only batch student-number read port (separate
-// from the public UserSource projection).
+// from the public UserDirectory projection).
 type StudentIDSource interface {
 	GetStudentIDsByUserIDs(ctx context.Context, userIDs []string) (map[string]*string, error)
 }
@@ -54,8 +49,6 @@ type Deps struct {
 	Audit audit.Writer
 	// Logger is the structured logger.
 	Logger *slog.Logger
-	// Principal resolves the session caller (cmd/server wires session + IAM).
-	Principal taskhttp.PrincipalResolver
 	// Classes is ORG's reader (org.Module.Reader satisfies OrgSource).
 	Classes OrgSource
 	// Teams is TEAM's read port. TEAM's app package is not part of this slice's
@@ -64,11 +57,11 @@ type Deps struct {
 	//   TeamBrief(ctx, teamID) (app.TeamBrief{ID,Name,Status,LeaderID}, bool, error)
 	//   ListTeamMembers(ctx, teamID) ([]string, error)
 	Teams taskapp.TeamDirectory
-	// Users is IAM's reader (iam.Module.Reader satisfies UserSource).
-	Users UserSource
+	// Users is IAM's reader (iam.Module.Reader satisfies UserDirectory).
+	Users iamapp.UserDirectory
 	// StudentIDs is IAM's staff-only batch student-number port.
 	StudentIDs StudentIDSource
-	// JudgeSource is OJD's two-method judging read port (R-W4-2).
+	// JudgeSource is OJD's two-method judging read port.
 	JudgeSource taskapp.JudgeSource
 	// SyncWatermark is OJI's global last-success watermark (nil -> null).
 	SyncWatermark taskapp.SyncWatermark
@@ -105,42 +98,27 @@ func New(deps Deps) *Module {
 	checks := repo.NewCheckRepo(src)
 	archives := repo.NewArchiveRepo(src)
 
+	var idSource ids.Source
+	if deps.IDs != nil {
+		idSource = deps.IDs
+	}
 	service := taskapp.New(taskapp.Deps{
 		Tasks: tasks, Items: items, Targets: targets, Checks: checks, Archives: archives,
 		Judge:      taskapp.NewJudge(checks, deps.JudgeSource),
 		Classes:    classDirectory{source: deps.Classes},
 		Teams:      deps.Teams,
-		Users:      userDirectory{source: deps.Users},
+		Users:      deps.Users,
 		StudentIDs: deps.StudentIDs,
-		Tx:         deps.Database, Clock: clk, IDs: idGenerator(deps.IDs),
+		Tx:         deps.Database, Clock: clk, IDs: idSource,
 		Sync: deps.SyncWatermark, Audit: deps.Audit, Logger: deps.Logger,
 	})
 	return &Module{
 		Service: service,
-		Private: taskhttp.NewPrivateHandler(service, deps.Principal, clk),
+		Private: taskhttp.NewPrivateHandler(service, clk),
 		Reader:  &Reader{service: service, tasks: tasks, items: items, archives: archives},
 		Purger:  taskapp.NewPurger(deps.Database, checks),
 		Report:  taskapp.NewReportService(repo.NewReportRepo(deps.Database), service),
 	}
-}
-
-// idGenerator adapts platform/ids.Generator (uuid.UUID) to the app string seam.
-func idGenerator(generator *ids.Generator) taskapp.IDGenerator {
-	if generator == nil {
-		return nil
-	}
-	return uuidGenerator{generator: generator}
-}
-
-type uuidGenerator struct{ generator *ids.Generator }
-
-// New returns the next UUIDv7 as a string.
-func (g uuidGenerator) New() (string, error) {
-	id, err := g.generator.New()
-	if err != nil {
-		return "", err
-	}
-	return id.String(), nil
 }
 
 // classDirectory adapts ORG's reader to TASK's port (missing -> ok=false).
@@ -177,25 +155,6 @@ func (d classDirectory) GetUserClasses(ctx context.Context, userID string) (task
 		classes.ElectiveClassID = org.ElectiveClass.ID
 	}
 	return classes, nil
-}
-
-// userDirectory adapts IAM's reader to TASK's batch port.
-type userDirectory struct{ source UserSource }
-
-// GetUsersByIDs returns IAM's public member projections.
-func (d userDirectory) GetUsersByIDs(ctx context.Context, userIDs []string) ([]taskapp.User, error) {
-	users, err := d.source.GetUsersByIDs(ctx, userIDs)
-	if err != nil {
-		return nil, err
-	}
-	out := make([]taskapp.User, 0, len(users))
-	for _, user := range users {
-		out = append(out, taskapp.User{
-			ID: user.ID, Username: user.Username, Name: user.Name,
-			Role: user.Role, Status: user.Status,
-		})
-	}
-	return out, nil
 }
 
 // isNotFound classifies ORG's domain error via its problem projection.

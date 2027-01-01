@@ -1,6 +1,6 @@
 package main
 
-// Prometheus wiring for the River and pgxpool sources (06 W1-B03, 《部署与运维》).
+// Prometheus wiring for the River and pgxpool sources (《部署与运维》).
 //
 // The metric set itself lives in internal/platform/metrics; this file is the only
 // place that knows how to feed it from the runtime:

@@ -1,7 +1,7 @@
 package http
 
-// L4: 用户列表页必须把计算出的 next 链接放进响应（此前 links.Next 被丢弃，
-// 前端下一页点不动）；next 是保留筛选的完整 URL。
+// L4: 用户列表页必须把计算出的 next 链接放进响应；next 是保留筛选的完整 URL，
+// 否则前端点不动下一页。
 
 import (
 	"net/url"
@@ -10,11 +10,13 @@ import (
 
 	privateapi "jufe-algo/api/gen/go/private"
 	"jufe-algo/internal/iam/app"
+	"jufe-algo/internal/platform/problem"
 )
 
 type pageTestClock struct{ now time.Time }
 
-func (c pageTestClock) Now() time.Time { return c.now }
+func (c pageTestClock) Now() time.Time                  { return c.now }
+func (c pageTestClock) Since(t time.Time) time.Duration { return c.Now().Sub(t) }
 
 func TestUsersPageExposesNextLink(t *testing.T) {
 	now := time.Date(2026, 12, 9, 1, 0, 0, 0, time.UTC)
@@ -63,3 +65,17 @@ func TestUsersPageExposesNextLink(t *testing.T) {
 }
 
 func strPtrIam(value string) *string { return &value }
+
+func TestListFilterRejectsOutOfRangeLimit(t *testing.T) {
+	h := &PrivateHandler{clock: pageTestClock{now: time.Date(2026, 12, 9, 1, 0, 0, 0, time.UTC)}}
+	for _, raw := range []int{0, -1, 101} {
+		limit := raw
+		_, _, err := h.listFilter(privateapi.GetUsersParams{Limit: &limit})
+		payload := problem.FromError(err)
+		if payload.Status != 400 || payload.Code != problem.InvalidArgument ||
+			payload.Detail != "每页数量需在 1 到 100 之间。" {
+			t.Fatalf("limit=%d error = %d/%s/%q, want 400/INVALID_ARGUMENT with default detail",
+				raw, payload.Status, payload.Code, payload.Detail)
+		}
+	}
+}

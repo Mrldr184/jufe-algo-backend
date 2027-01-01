@@ -24,24 +24,23 @@ type AchievementProgressReader interface {
 // GetAchievements without touching the shared handler wiring; the composition
 // root embeds it next to the other domain handlers.
 type AchievementHandler struct {
-	service   *achievement.Service
-	progress  AchievementProgressReader
-	principal PrincipalResolver
-	logger    *slog.Logger
+	service  *achievement.Service
+	progress AchievementProgressReader
+	logger   *slog.Logger
 }
 
 // NewAchievementHandler wires the achievement handler.
 func NewAchievementHandler(service *achievement.Service, progress AchievementProgressReader,
-	principal PrincipalResolver, logger *slog.Logger) *AchievementHandler {
+	logger *slog.Logger) *AchievementHandler {
 	if logger == nil {
 		logger = slog.Default()
 	}
-	return &AchievementHandler{service: service, progress: progress, principal: principal, logger: logger}
+	return &AchievementHandler{service: service, progress: progress, logger: logger}
 }
 
 // GetAchievements implements GET /api/achievements.
 func (h *AchievementHandler) GetAchievements(ctx context.Context, _ privateapi.GetAchievementsRequestObject) (privateapi.GetAchievementsResponseObject, error) {
-	principal, err := h.principal(ctx)
+	principal, err := requestPrincipal(ctx)
 	if err != nil {
 		return nil, err
 	}

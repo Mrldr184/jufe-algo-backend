@@ -2,7 +2,7 @@
 
 package e2e_test
 
-// W7-R46：优雅停机必须是「HTTP → River 软停 → 退出」，且不在停机期打出 River 维护协程的
+// 优雅停机必须是「HTTP → River 软停 → 退出」，且不在停机期打出 River 维护协程的
 // context canceled 噪声。
 //
 // 规范来源：《代码怎么组织》 / 《本地跑起来》——停机顺序 HTTP Shutdown(≤10s) → River.Stop(≤15s，
@@ -12,7 +12,7 @@ package e2e_test
 // 本用例跑真栈（真 PG + 真迁移 + 正式 seed + 真二进制 serve），在**跨过一次真实周期入队
 // 之后**停机（river.river_job 里出现带 river:periodic_job_id 的行 = PeriodicJobEnqueuer
 // 的 INSERT 事务已提交，而不是只等时钟），断言：
-//  1. 进程收到优雅停机信号后 exit 0，且在 HTTP 10s + River 软停 15s 预算内退出；
+//  1. 进程收到优雅停机信号后 exit 0，且在 HTTP 10s + River 软停 15s 内退出；
 //  2. 日志里没有 PeriodicJobEnqueuer + context canceled 的 ERROR；
 //  3. 顺序 shutdown signal received → http stopped → river stopping → river stopped：
 //     软停成功与软停超时后的 StopAndCancel 兜底（《代码怎么组织》）两条路径，stopRiver 都打印
@@ -23,7 +23,7 @@ package e2e_test
 // 启动（riversharedmaintenance.StaggerStart）。若停机恰好落在「获得维护领导权 + 错峰
 // 窗口」内，它的首个 insertBatch 仍会用已取消的 ctx 开事务并打
 // maintenance.PeriodicJobEnqueuer: Error starting transaction error="context canceled"。
-// 这与调用方传哪个父 ctx 无关（改成独立 ctx 前后都能复现，5/5），只影响进程启动后数秒内的
+// 这与调用方传哪个父 ctx 无关（5/5 复现），只影响进程启动后数秒内的
 // 冒烟/崩溃重启形态，不影响长跑进程的正常停机；要彻底消除只能改 River 的停机语义或用其
 // TestOnly 开关（生产不可接受），因此本用例把停机点放在周期入队提交之后。
 //
@@ -36,7 +36,7 @@ package e2e_test
 //	JUFE_TEST_POSTGRES_DSN="postgres://postgres:postgres@127.0.0.1:15433/algo?sslmode=disable" \
 //	  go test -p 1 -tags=integration ./test/e2e/ -run TestW7RiverShutdown -count=5 -v
 //
-// 信号口径（I-26）：Linux 用 SIGTERM；Windows 没有可投递的 SIGTERM，用
+// 信号口径：Linux 用 SIGTERM；Windows 没有可投递的 SIGTERM，用
 // CTRL_BREAK_EVENT（os.Interrupt 在 signal.NotifyContext 列表里，语义等价）。
 
 import (
@@ -64,7 +64,7 @@ const (
 	w7R46RankingPeriodicJobID = "ojdata-ranking-refresh"
 )
 
-// TestW7RiverShutdownIsClean 是 W7-R46 的停机回归用例（真库 + 真二进制）。
+// TestW7RiverShutdownIsClean 是优雅停机的回归用例（真库 + 真二进制）。
 func TestW7RiverShutdownIsClean(t *testing.T) {
 	testutil.RequirePostgres(t, "W7-R46 River 停机顺序与噪声")
 	s := startW7R46Serve(t)
@@ -143,7 +143,7 @@ func (s *w7R46Serve) waitReady() {
 	waitForLogLine(s.t, s.out, "serve: river started", 30*time.Second)
 }
 
-// stopAndAssertClean 投递优雅停机信号，要求 exit 0 且在停机预算内退出，然后校验日志。
+// stopAndAssertClean 投递优雅停机信号，要求 exit 0 且在停机窗口内退出，然后校验日志。
 func (s *w7R46Serve) stopAndAssertClean() {
 	s.t.Helper()
 	if err := sendGracefulStop(s.t, s.cmd); err != nil {
@@ -215,7 +215,7 @@ func assertShutdownLogIsClean(t *testing.T, logs string) {
 	assertRiverStopped(t, logs)
 }
 
-// assertNoMaintenanceNoise 是 W7-R46 的验收断言：停机期不得出现 River 维护协程的
+// assertNoMaintenanceNoise 断言停机期不得出现 River 维护协程的
 // context canceled ERROR（PeriodicJobEnqueuer 是唯一会这么打日志的维护服务）。
 func assertNoMaintenanceNoise(t *testing.T, logs string) {
 	t.Helper()
@@ -253,7 +253,7 @@ func assertLogOrder(t *testing.T, logs string, markers []string) {
 // river stopping 之后。软停成功与 StopAndCancel 兜底两条路径都由 stopRiver 打同一条日志
 // （OPERATIONS §生命周期日志 让值守 grep 它），所以这里不做路径分支。
 //
-// 兜底路径在离线环境里会被 OJI 赛历的 RunOnStart 作业触发（抓外网赛历会卡住，与 R46 的
+// 兜底路径在离线环境里会被 OJI 赛历的 RunOnStart 作业触发（抓外网赛历会卡住，与
 // 噪声无关），触发与否取决于外网超时的运气（实测 1/5 与 0/13 都出现过），因此不要求每次
 // 都跑到；该路径的正确性由「同一条 serve: river stopped 断言」+ river_client.go 的
 // 硬停成功分支共同保证。这里额外记一条 t.Logf 便于判读，但不改变断言。
