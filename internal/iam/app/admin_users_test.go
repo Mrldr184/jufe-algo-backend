@@ -4,7 +4,7 @@ package app_test
 //
 // ResetPassword must pass PasswordChangedAt=nil (the account has to change it on
 // first login) and must not bump password_change_count. The e2e behavior is
-// covered by test/api/w2_gaps_test.go TestD05ResetPasswordLifecycle.
+// covered by test/api/account_gaps_http_test.go TestResetPasswordLifecycle.
 
 import (
 	"context"

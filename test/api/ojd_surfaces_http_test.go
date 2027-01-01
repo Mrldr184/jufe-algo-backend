@@ -63,8 +63,28 @@ type submissionsPage struct {
 
 func decodeSubmissionsPage(t *testing.T, payload []byte) submissionsPage {
 	t.Helper()
-	page := decodeSubmissionsPage(t, payload)
+	var page submissionsPage
+	if err := json.Unmarshal(payload, &page); err != nil {
+		t.Fatalf("decode submissions page: %v (%s)", err, payload)
+	}
 	return page
+}
+
+// TestDecodeSubmissionsPage covers the page decoder without needing PostgreSQL.
+func TestDecodeSubmissionsPage(t *testing.T) {
+	payload := []byte(`{"items":[{"platform":"LUOGU"}],"availability":{"history_available":true,"excluded_platforms":["LEETCODE"]},"self":"/api/submissions","first":"/api/submissions","prev":null,"next":"/api/submissions?limit=2&cursor=abc","last":""}`)
+	page := decodeSubmissionsPage(t, payload)
+	if len(page.Items) != 1 || page.Items[0]["platform"] != "LUOGU" {
+		t.Fatalf("items = %v, want [LUOGU]", page.Items)
+	}
+	if !page.Availability.HistoryAvailable || len(page.Availability.ExcludedPlatforms) != 1 || page.Availability.ExcludedPlatforms[0] != "LEETCODE" {
+		t.Fatalf("availability = %+v, want history_available + [LEETCODE]", page.Availability)
+	}
+	if page.Self != "/api/submissions" || page.First != "/api/submissions" || page.Prev != nil ||
+		page.Next == nil || *page.Next != "/api/submissions?limit=2&cursor=abc" || page.Last != "" {
+		t.Fatalf("page links = self=%q first=%q prev=%v next=%v last=%q, want decoded links",
+			page.Self, page.First, page.Prev, page.Next, page.Last)
+	}
 }
 
 // TestSubmissionsListAndDetail covers end to end.
