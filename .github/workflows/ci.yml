@@ -6,7 +6,7 @@
 #             → go test -race（arch/hygiene 由 check-arch 单独跑一次）→ 架构边界（check-arch）
 #             → 集成包清单校验 → OpenAPI lint → 错误码 → 生成物确定性 + 已提交
 #             → oasdiff 破坏性变更（仅 PR / dispatch 指定 base，基线 = PR 目标分支）
-#   docs    : shellcheck（deploy + .github/scripts）+ 文档防回潮
+#   docs    : shellcheck（deploy + .github/scripts + 集成包校验/本地门禁脚本）+ 文档防回潮
 #   vuln    : govulncheck（漏洞扫描；原 nightly 专属，现 push / PR 都跑）
 #   integration : 3 分片真 PG16 串行集成矩阵（integration-shard）+ 同名聚合门禁 job
 #             （required check 名保持 integration；原 nightly 专属，现 push / PR 都跑）
@@ -395,12 +395,14 @@ jobs:
       - name: Install shellcheck
         run: sudo apt-get update && sudo apt-get install -y shellcheck
 
-      # deploy 脚本 + 仓库级 CI 脚本都过 shellcheck（check-docs.sh 不再被漏检）。
+      # deploy 脚本 + 仓库级 CI 脚本 + 集成包清单校验/本地门禁脚本都过 shellcheck
+      # （check-docs.sh 不再被漏检；其余历史 scripts/*.sh 暂有既有风格告警，未纳入本步）。
       - name: Lint shell scripts
         run: |
           set -euo pipefail
           shellcheck -x -P deploy/scripts deploy/scripts/*.sh
           shellcheck -x .github/scripts/*.sh
+          shellcheck -x scripts/check-integration-packages.sh scripts/ci-local.sh
 
       # 文档防回潮门禁：README / AGENTS / DEPLOYMENT / deploy/*.md 的禁词、代码块语言、
       # 相对链接校验；docs/ 受控副本存在时一并扫（两仓同源脚本，core 段哈希自校验）。
